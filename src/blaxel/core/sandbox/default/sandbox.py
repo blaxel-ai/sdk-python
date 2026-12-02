@@ -270,9 +270,10 @@ ARCHIVE_ENTRY_MAX_WAIT_MS = 30_000
 def _unwrap_response(response, action: str, *, allow_none: bool = False):
     """Raise a SandboxAPIError for error/empty responses, else return the payload.
 
-    Every generated control-plane API function returns ``Union[Error, T] | None``,
-    so an error status is a *return value*, not an exception. Callers must route
-    the response through here; handing it straight to ``cls(...)`` builds an
+    Every generated control-plane API function returns ``Union[Error, T] | None``
+    (``Union[SandboxError, T] | None`` for the queued sandbox operations such as
+    fork), so an error status is a *return value*, not an exception. Callers must
+    route the response through here; handing it straight to ``cls(...)`` builds an
     instance wrapping an ``Error`` and turns a failed write into a silent no-op.
     Void endpoints (e.g. delete, which returns 204 No Content) legitimately return
     ``None`` — pass ``allow_none=True`` for those.
@@ -281,6 +282,11 @@ def _unwrap_response(response, action: str, *, allow_none: bool = False):
         status_code = response.code if response.code is not UNSET else None
         message = response.message if response.message is not UNSET else response.error
         raise SandboxAPIError(message, status_code=status_code, code=response.error, error=response)
+    if isinstance(response, SandboxError):
+        message = response.message or response.code or f"Failed to {action}"
+        raise SandboxAPIError(
+            message, status_code=_error_status(response), code=response.code, error=response
+        )
     if response is None and not allow_none:
         raise SandboxAPIError(f"Failed to {action}")
     return response

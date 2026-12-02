@@ -6,7 +6,7 @@ import httpx
 
 from ... import errors
 from ...client import Client
-from ...models.error import Error
+from ...models.sandbox_error import SandboxError
 from ...models.sandbox_fork_request import SandboxForkRequest
 from ...models.sandbox_fork_response import SandboxForkResponse
 from ...types import Response
@@ -39,32 +39,32 @@ def _get_kwargs(
 
 def _parse_response(
     *, client: Client, response: httpx.Response
-) -> Error | SandboxForkResponse | None:
+) -> SandboxError | SandboxForkResponse | None:
     if response.status_code == 200:
         response_200 = SandboxForkResponse.from_dict(response.json())
 
         return response_200
 
     if response.status_code == 400:
-        response_400 = Error.from_dict(response.json())
+        response_400 = SandboxError.from_dict(response.json())
 
         errors.retain_response(response_400, response)
         return response_400
 
     if response.status_code == 404:
-        response_404 = Error.from_dict(response.json())
+        response_404 = SandboxError.from_dict(response.json())
 
         errors.retain_response(response_404, response)
         return response_404
 
     if response.status_code == 409:
-        response_409 = Error.from_dict(response.json())
+        response_409 = SandboxError.from_dict(response.json())
 
         errors.retain_response(response_409, response)
         return response_409
 
     if response.status_code == 500:
-        response_500 = Error.from_dict(response.json())
+        response_500 = SandboxError.from_dict(response.json())
 
         errors.retain_response(response_500, response)
         return response_500
@@ -79,7 +79,7 @@ def _parse_response(
 
 def _build_response(
     *, client: Client, response: httpx.Response
-) -> Response[Error | SandboxForkResponse]:
+) -> Response[SandboxError | SandboxForkResponse]:
     return Response(
         status_code=HTTPStatus(response.status_code),
         content=response.content,
@@ -93,7 +93,7 @@ def sync_detailed(
     *,
     client: Client,
     body: SandboxForkRequest,
-) -> Response[Error | SandboxForkResponse]:
+) -> Response[SandboxError | SandboxForkResponse]:
     """Fork sandbox
 
      Forks a sandbox into a new sandbox or application. When forking to a sandbox, the target must not
@@ -113,7 +113,7 @@ def sync_detailed(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Response[Error | SandboxForkResponse]
+        Response[SandboxError | SandboxForkResponse]
     """
 
     kwargs = _get_kwargs(
@@ -133,7 +133,7 @@ def sync(
     *,
     client: Client,
     body: SandboxForkRequest,
-) -> Error | SandboxForkResponse | None:
+) -> SandboxError | SandboxForkResponse | None:
     """Fork sandbox
 
      Forks a sandbox into a new sandbox or application. When forking to a sandbox, the target must not
@@ -153,7 +153,7 @@ def sync(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Error | SandboxForkResponse
+        SandboxError | SandboxForkResponse
     """
 
     return sync_detailed(
@@ -168,7 +168,7 @@ async def asyncio_detailed(
     *,
     client: Client,
     body: SandboxForkRequest,
-) -> Response[Error | SandboxForkResponse]:
+) -> Response[SandboxError | SandboxForkResponse]:
     """Fork sandbox
 
      Forks a sandbox into a new sandbox or application. When forking to a sandbox, the target must not
@@ -188,7 +188,7 @@ async def asyncio_detailed(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Response[Error | SandboxForkResponse]
+        Response[SandboxError | SandboxForkResponse]
     """
 
     kwargs = _get_kwargs(
@@ -206,7 +206,7 @@ async def asyncio(
     *,
     client: Client,
     body: SandboxForkRequest,
-) -> Error | SandboxForkResponse | None:
+) -> SandboxError | SandboxForkResponse | None:
     """Fork sandbox
 
      Forks a sandbox into a new sandbox or application. When forking to a sandbox, the target must not
@@ -226,7 +226,7 @@ async def asyncio(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Error | SandboxForkResponse
+        SandboxError | SandboxForkResponse
     """
 
     return (
