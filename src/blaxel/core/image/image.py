@@ -39,7 +39,7 @@ from ..client.pagination import (
     normalize_cursor,
 )
 from ..client.types import Response
-from ..common.polling import poll_delay_seconds
+from ..common.backoff import poll_delay_seconds
 
 SANDBOX_API_IMAGE = "ghcr.io/blaxel-ai/sandbox"
 SANDBOX_API_PATH = "/usr/local/bin/sandbox-api"
@@ -1348,8 +1348,9 @@ class ImageInstance:
         Args:
             name: Sandbox name
             timeout: Maximum time to wait in seconds (default 15 minutes)
-            poll_interval: Delay before the second status check in seconds;
-                later checks back off with jitter up to 30 seconds
+            poll_interval: Delay between status checks in seconds until the build
+                is seen running; later checks back off with jitter up to 30
+                seconds, never below this
             on_status_change: Optional callback for status changes
 
         Returns:
@@ -1394,7 +1395,7 @@ class ImageInstance:
             # rebuild that starts and ends inside one long sleep would be missed.
             if build_started:
                 attempt += 1
-            time.sleep(min(poll_delay_seconds(max(attempt, 1), poll_interval), remaining))
+            time.sleep(min(poll_delay_seconds(attempt, poll_interval), remaining))
 
         raise TimeoutError(f"Deployment timed out after {timeout} seconds")
 
@@ -1411,8 +1412,9 @@ class ImageInstance:
         Args:
             name: Sandbox name
             timeout: Maximum time to wait in seconds (default 15 minutes)
-            poll_interval: Delay before the second status check in seconds;
-                later checks back off with jitter up to 30 seconds
+            poll_interval: Delay between status checks in seconds until the build
+                is seen running; later checks back off with jitter up to 30
+                seconds, never below this
             on_status_change: Optional callback for status changes
 
         Returns:
@@ -1457,7 +1459,7 @@ class ImageInstance:
             # rebuild that starts and ends inside one long sleep would be missed.
             if build_started:
                 attempt += 1
-            await asyncio.sleep(min(poll_delay_seconds(max(attempt, 1), poll_interval), remaining))
+            await asyncio.sleep(min(poll_delay_seconds(attempt, poll_interval), remaining))
 
         raise TimeoutError(f"Deployment timed out after {timeout} seconds")
 

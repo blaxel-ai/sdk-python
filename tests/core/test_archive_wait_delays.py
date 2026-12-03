@@ -28,7 +28,8 @@ def _fake_reads(statuses: list[str]):
 
 def _check_delays(delays: list[float], entry_reads: int) -> None:
     before_start = delays[: entry_reads + 1]
-    assert all(delay <= INTERVAL_MS / 1000 for delay in before_start), before_start
+    assert before_start == [INTERVAL_MS / 1000] * len(before_start), before_start
+    assert min(delays) >= INTERVAL_MS / 1000
     # Once pending, the wait backs off: a later read waits longer than the first interval.
     assert max(delays[entry_reads + 1 :]) > INTERVAL_MS / 1000
 

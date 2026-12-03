@@ -42,7 +42,7 @@ from ...client.models.error import Error
 from ...client.models.sandbox_error import SandboxError
 from ...client.pagination import PaginatedList, make_paginated_list, normalize_cursor
 from ...client.types import UNSET, Unset
-from ...common.polling import poll_delay_seconds
+from ...common.backoff import poll_delay_seconds
 from ...common.settings import settings
 from ..default.sandbox import (
     ARCHIVE_ENTRY_MAX_WAIT_MS,
@@ -156,7 +156,7 @@ class _SyncSandboxCallDescriptor:
             if started:
                 attempt += 1
             remaining = max(deadline - time.monotonic(), 0.0)
-            time.sleep(min(poll_delay_seconds(max(attempt, 1), interval / 1000), remaining))
+            time.sleep(min(poll_delay_seconds(attempt, interval / 1000), remaining))
             response = get_sandbox(sandbox_name, client=client)
             sandbox = _unwrap_response(response, f"read sandbox {sandbox_name}")
             status = _status_of(sandbox)
@@ -1299,8 +1299,9 @@ SyncSandboxInstance.archive = _SyncSandboxCallDescriptor(
     is ARCHIVED, pass ``wait=False`` to return as soon as it is launched.
 
     ``max_wait`` (ms, default 30 minutes) bounds the wait. ``interval`` (ms,
-    default 2 seconds) is the first delay between status reads; later reads
-    back off with jitter up to 30 seconds (or ``interval`` if larger).
+    default 2 seconds) is the delay between status reads until the operation
+    starts; later reads back off with jitter up to 30 seconds (or ``interval``
+    if larger), never below ``interval``.
     """,
 )
 SyncSandboxInstance.unarchive = _SyncSandboxCallDescriptor(
@@ -1318,7 +1319,8 @@ SyncSandboxInstance.unarchive = _SyncSandboxCallDescriptor(
     while the sandbox is still UNARCHIVING.
 
     ``max_wait`` (ms, default 30 minutes) bounds the wait. ``interval`` (ms,
-    default 2 seconds) is the first delay between status reads; later reads
-    back off with jitter up to 30 seconds (or ``interval`` if larger).
+    default 2 seconds) is the delay between status reads until the operation
+    starts; later reads back off with jitter up to 30 seconds (or ``interval``
+    if larger), never below ``interval``.
     """,
 )

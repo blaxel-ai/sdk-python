@@ -47,13 +47,12 @@ from ...client.models.error import Error
 from ...client.models.sandbox_error import SandboxError
 from ...client.pagination import AsyncPaginatedList, make_async_paginated_list, normalize_cursor
 from ...client.types import UNSET, Unset
-from ...common.polling import poll_delay_seconds
+from ...common.backoff import backoff_delay_seconds, poll_delay_seconds
 from ...common.settings import settings
 from ...errors import _APIError
 from ..drift import RequestedSandbox, caller_stacklevel, drift_message, requested_from_model
 from ..drive_setup import _AsyncDriveSetup, _normalize_mount_drives, _requested_region
 from ..names import _invalid_name_hint
-from ..transient_retry import _backoff_delay_seconds
 from ..types import (
     SandboxConfiguration,
     SandboxCreateConfiguration,
@@ -197,7 +196,7 @@ def _is_transient_create_auth_failure(error: object) -> bool:
 
 
 def _create_auth_retry_delay(attempt: int) -> float:
-    return _backoff_delay_seconds(
+    return backoff_delay_seconds(
         attempt, CREATE_AUTH_RETRY_BASE_DELAY_SECONDS, CREATE_AUTH_RETRY_MAX_DELAY_SECONDS
     )
 
@@ -453,9 +452,7 @@ class _AsyncSandboxCallDescriptor:
             if started:
                 attempt += 1
             remaining = max(deadline - time.monotonic(), 0.0)
-            await asyncio.sleep(
-                min(poll_delay_seconds(max(attempt, 1), interval / 1000), remaining)
-            )
+            await asyncio.sleep(min(poll_delay_seconds(attempt, interval / 1000), remaining))
             response = await get_sandbox(sandbox_name, client=client)
             sandbox = _unwrap_response(response, f"read sandbox {sandbox_name}")
             status = _status_of(sandbox)
@@ -1643,8 +1640,9 @@ SandboxInstance.archive = _AsyncSandboxCallDescriptor(
     is ARCHIVED, pass ``wait=False`` to return as soon as it is launched.
 
     ``max_wait`` (ms, default 30 minutes) bounds the wait. ``interval`` (ms,
-    default 2 seconds) is the first delay between status reads; later reads
-    back off with jitter up to 30 seconds (or ``interval`` if larger).
+    default 2 seconds) is the delay between status reads until the operation
+    starts; later reads back off with jitter up to 30 seconds (or ``interval``
+    if larger), never below ``interval``.
     """,
 )
 SandboxInstance.unarchive = _AsyncSandboxCallDescriptor(
@@ -1662,7 +1660,8 @@ SandboxInstance.unarchive = _AsyncSandboxCallDescriptor(
     while the sandbox is still UNARCHIVING.
 
     ``max_wait`` (ms, default 30 minutes) bounds the wait. ``interval`` (ms,
-    default 2 seconds) is the first delay between status reads; later reads
-    back off with jitter up to 30 seconds (or ``interval`` if larger).
+    default 2 seconds) is the delay between status reads until the operation
+    starts; later reads back off with jitter up to 30 seconds (or ``interval``
+    if larger), never below ``interval``.
     """,
 )
