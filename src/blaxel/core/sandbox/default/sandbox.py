@@ -1,11 +1,8 @@
 import asyncio
 import json
 import logging
-import math
 import time
 import warnings
-from datetime import datetime, timezone
-from email.utils import parsedate_to_datetime
 from typing import TYPE_CHECKING, Any, Callable, Dict, Mapping, Sequence, Union
 
 from attrs import evolve
@@ -51,7 +48,14 @@ from ...client.models.sandbox_error import SandboxError
 from ...client.pagination import AsyncPaginatedList, make_async_paginated_list, normalize_cursor
 from ...client.types import UNSET, Unset
 from ...common.settings import settings
-from ...errors import _APIError
+from ...errors import (
+    REQUEST_BLOCKED_CODE,
+    _APIError,
+    _is_edge_block,
+    _retry_after,
+    _retry_after_seconds,
+    _retry_signal,
+)
 from ..drift import RequestedSandbox, caller_stacklevel, drift_message, requested_from_model
 from ..drive_setup import _AsyncDriveSetup, _normalize_mount_drives, _requested_region
 from ..names import _invalid_name_hint
@@ -78,6 +82,8 @@ from .system import SandboxSystem
 
 class SandboxAPIError(_APIError):
     """Exception raised when sandbox API returns an error."""
+
+    retry_after_seconds: int | None = None
 
 
 CREATION_TIMEOUT_HEADER = "X-Blaxel-Creation-Timeout"
@@ -201,16 +207,56 @@ def _registered_code(error: SandboxError) -> Any:
     return error.code
 
 
-def _is_transient_create_auth_failure(error: object) -> bool:
-    if isinstance(error, SandboxError):
-        return _error_status(error) == 403 and _registered_code(error) == "UNAUTHORIZED"
+def _sandbox_error_body(error: SandboxError) -> Any:
+    if error._response is not None:
+        return _decode_error_content(error._response.content)
+    return error.to_dict()
+
+
+def _failure_parts(error: object) -> tuple[int | None, Any, Mapping[str, str] | None] | None:
     if isinstance(error, client_errors.UnexpectedStatus):
-        return (
-            error.status_code == 503
-            and error.code == "AUTHENTICATION_UNAVAILABLE"
-            and _auth_unavailable_signal(error)[0]
-        )
-    return False
+        response = error.response
+        return error.status_code, error.body, response.headers if response is not None else None
+    if isinstance(error, SandboxError):
+        response = error._response
+        headers = response.headers if response is not None else None
+        return _error_status(error), _sandbox_error_body(error), headers
+    return None
+
+
+_CREATE_RETRYABLE_DEFAULTS = {
+    "QUOTA_EXCEEDED": False,
+    "WORKSPACE_RATE_LIMIT_EXCEEDED": True,
+    "RATE_LIMIT_EXCEEDED": True,
+    "AUTHENTICATION_UNAVAILABLE": True,
+    "AUTHENTICATION_FAILED": False,
+    REQUEST_BLOCKED_CODE: False,
+}
+
+
+def _create_retry(
+    code: str | None, headers: Mapping[str, str] | None, body: Any
+) -> tuple[bool | None, int | None]:
+    retryable = _retry_signal(headers, body)
+    if retryable is None and code is not None:
+        retryable = _CREATE_RETRYABLE_DEFAULTS.get(code)
+    wait = _retry_after_seconds(_retry_after(headers, body)) if retryable else None
+    return retryable, wait
+
+
+def _is_transient_create_auth_failure(error: object) -> bool:
+    parts = _failure_parts(error)
+    if parts is None:
+        return False
+    status, body, headers = parts
+    code = _body_code(body)
+    if status == 403:
+        return code == "UNAUTHORIZED"
+    return (
+        status == 503
+        and code == "AUTHENTICATION_UNAVAILABLE"
+        and _create_retry(code, headers, body)[0] is True
+    )
 
 
 def _create_auth_retry_delay(attempt: int) -> float:
@@ -221,54 +267,12 @@ def _create_auth_retry_delay(attempt: int) -> float:
 
 def _create_auth_retry_wait(error: object, attempt: int) -> float:
     """Seconds before the next creation attempt: the server's Retry-After wins."""
-    if isinstance(error, client_errors.UnexpectedStatus):
-        wait = _auth_unavailable_signal(error)[1]
+    parts = _failure_parts(error)
+    if parts is not None and parts[0] == 503:
+        wait = _retry_after_seconds(_retry_after(parts[2], parts[1]))
         if wait is not None:
             return float(wait)
     return _create_auth_retry_delay(attempt)
-
-
-def _create_error_message(error: SandboxError, sandbox_name: str | None, attempts: int) -> str:
-    """Message of the SandboxAPIError raised for a rejected creation."""
-    body = _sandbox_error_body(error)
-    server = _server_message(body)
-    code = _registered_code(error)
-    if _is_transient_create_auth_failure(error):
-        try:
-            workspace = settings.workspace
-        except Exception:
-            workspace = None
-        current = f"; current workspace: '{workspace}'" if workspace else ""
-        return (
-            f"{server or 'Authorization failed'} (HTTP 403 {code}, after {attempts} attempts)."
-            " The API answers this way both for a key it does not recognize and when its"
-            " credential check fails for a moment. Check the credentials and workspace the SDK"
-            f" uses (BL_API_KEY and BL_WORKSPACE, or `bl login`{current}); if they are right,"
-            " retry in a few seconds."
-        )
-    if code == "AUTHENTICATION_FAILED":
-        return (
-            f"{server or 'This API key is not valid'} (HTTP {_error_status(error)}"
-            " AUTHENTICATION_FAILED: this API key is not valid; not retried, the same key is"
-            " refused every time). Check the API key the SDK sends (BL_API_KEY) for a typo or"
-            " a missing part; if it was deleted, create a new one in the Blaxel Console."
-        )
-    explained = _limit_explanation(_error_status(error), code, server, None)
-    if explained is not None:
-        return explained[0]
-    message = _with_status_and_code(
-        server or "",
-        _error_status(error),
-        code,
-        _server_field(body, "action"),
-        _server_field(body, "docs_url"),
-    )
-    if _error_status(error) == 400:
-        hint = _invalid_name_hint(sandbox_name)
-        if hint and message and not message.endswith((".", "!", "?")):
-            message += "."
-        return message + hint
-    return message
 
 
 def _with_status_and_code(
@@ -300,7 +304,6 @@ def _next_step(action: str | None, docs_url: str | None) -> str:
 
 
 QUOTAS_DOC_URL = "https://docs.blaxel.ai/Security/Quotas"
-REQUEST_BLOCKED_CODE = "REQUEST_BLOCKED"
 _REQUEST_BLOCKED_DEFAULT_ACTION = (
     "send a User-Agent header and slow down; do not rotate the API key, it was never checked"
 )
@@ -314,21 +317,6 @@ _RATE_LIMIT_REASONS = {
     "WORKSPACE_RATE_LIMIT_EXCEEDED": "too many creations in flight in this workspace",
     "RATE_LIMIT_EXCEEDED": "the region's creation rate limit was reached",
 }
-
-
-def _retry_after_seconds(error: client_errors.UnexpectedStatus) -> int | None:
-    """Seconds to wait from the server's retry_after (Retry-After header or body)."""
-    seconds = getattr(error, "retry_after_seconds", None)
-    if seconds is not None:
-        return seconds
-    value = getattr(error, "retry_after", None)  # an HTTP date, already normalized
-    if not value:
-        return None
-    try:
-        retry_at = parsedate_to_datetime(value)
-    except (TypeError, ValueError):
-        return None
-    return max(0, math.ceil((retry_at - datetime.now(timezone.utc)).total_seconds()))
 
 
 def _server_field(body: Any, key: str) -> str | None:
@@ -365,10 +353,8 @@ def _body_code(body: Any) -> str | None:
     return None
 
 
-def _sandbox_error_body(error: SandboxError) -> Any:
-    if error._response is not None:
-        return _decode_error_content(error._response.content)
-    return error.to_dict()
+def _is_api_error_body(body: Any) -> bool:
+    return isinstance(body, dict) and any(key != "documentation" for key in body)
 
 
 def _request_blocked_message(server_message: str | None, action: str | None) -> str:
@@ -381,67 +367,103 @@ def _request_blocked_message(server_message: str | None, action: str | None) -> 
     )
 
 
-def _has_json_error_body(content: bytes) -> bool:
+def _retry_advice(
+    retryable: bool | None,
+    wait: int | None,
+    not_retryable: str,
+    without_wait: str = "retry with backoff",
+) -> str:
+    if not retryable:
+        return not_retryable
+    return without_wait if wait is None else f"retry after {wait} s"
+
+
+def _workspace_hint() -> str:
     try:
-        return isinstance(json.loads(content), dict)
-    except (UnicodeDecodeError, ValueError, RecursionError):
-        return False
+        workspace = settings.workspace
+    except Exception:
+        workspace = None
+    return f"; current workspace: '{workspace}'" if workspace else ""
 
 
-def _is_edge_block_page(content: bytes) -> bool:
-    """The edge firewall's text or HTML "Request blocked." page, sent until it
-    answers with a REQUEST_BLOCKED JSON body."""
-    return b"request blocked" in content.lower() and not _has_json_error_body(content)
-
-
-def _limit_explanation(
-    status: int | None, code: Any, server_message: str | None, wait: int | None
-) -> tuple[str, bool] | None:
-    """Message and retryable flag for a creation rejected by a quota or rate limit.
-
-    QUOTA_EXCEEDED is HTTP 429 for an account quota, and for one ephemeral volume
-    over the per-volume maximum on PUT /sandboxes/{name} and jobs; create and fork
-    answer that one with 400. Retrying the same request does not help. The rate
-    limit codes clear on their own. The SDK itself retries none of them.
-    """
+def _create_failure(
+    status: int | None,
+    body: Any,
+    headers: Mapping[str, str] | None,
+    sandbox_name: str | None,
+    attempts: int,
+) -> tuple[str | None, bool | None, int | None, str | None]:
+    if status == 403 and _is_edge_block(body, headers):
+        retryable, wait = _create_retry(REQUEST_BLOCKED_CODE, headers, body)
+        message = _request_blocked_message(_server_message(body), _server_field(body, "action"))
+        return message, retryable, wait, REQUEST_BLOCKED_CODE
+    if status == 403 and not _is_api_error_body(body):
+        return EDGE_BLOCKED_MESSAGE, None, None, None
+    if not isinstance(body, dict):
+        return None, None, None, None
+    code = _body_code(body)
+    server = _server_message(body)
+    retryable, wait = _create_retry(code, headers, body)
     if code == "QUOTA_EXCEEDED" and status in (400, 429):
         if status == 400:
-            advice = "not retryable as is; request a smaller volume or raise the quota"
+            not_retryable = "not retryable as is; request a smaller volume or raise the quota"
         else:
-            advice = (
+            not_retryable = (
                 "not retryable until usage drops, the request asks for less (such as a"
                 " smaller volume), or the quota is raised"
             )
-        message = server_message or "Quota exceeded"
-        return f"{message} (HTTP {status} QUOTA_EXCEEDED: {advice}: {QUOTAS_DOC_URL})", False
-    if status == 429 and code in _RATE_LIMIT_REASONS:
-        advice = f"retry after {wait} s" if wait is not None else "retry with backoff"
-        message = server_message or "Rate limit exceeded"
-        return f"{message} (HTTP 429 {code}: {_RATE_LIMIT_REASONS[code]}; {advice})", True
-    return None
+        advice = _retry_advice(retryable, wait, not_retryable)
+        message = (
+            f"{server or 'Quota exceeded'} (HTTP {status} QUOTA_EXCEEDED: {advice}:"
+            f" {QUOTAS_DOC_URL})"
+        )
+    elif status == 429 and code in _RATE_LIMIT_REASONS:
+        advice = _retry_advice(retryable, wait, "the server says not to retry")
+        message = (
+            f"{server or 'Rate limit exceeded'} (HTTP 429 {code}: {_RATE_LIMIT_REASONS[code]};"
+            f" {advice})"
+        )
+    elif status == 503 and code == "AUTHENTICATION_UNAVAILABLE":
+        advice = _retry_advice(
+            retryable, wait, "the server says not to retry", "retry in a few seconds"
+        )
+        message = (
+            f"{server or 'Unable to verify credentials'} (HTTP 503 AUTHENTICATION_UNAVAILABLE:"
+            " the API could not check credentials for a moment; not a credential or"
+            f" permission error; {advice})"
+        )
+    elif status in (401, 403) and code == "AUTHENTICATION_FAILED":
+        advice = _retry_advice(retryable, wait, "not retried, the same key is refused every time")
+        message = (
+            f"{server or 'This API key is not valid'} (HTTP {status} AUTHENTICATION_FAILED:"
+            f" this API key is not valid; {advice}). Check the API key the SDK sends"
+            " (BL_API_KEY) for a typo or a missing part; if it was deleted, create a new one in"
+            " the Blaxel Console."
+        )
+    elif status == 403 and code == "UNAUTHORIZED":
+        message = (
+            f"{server or 'Authorization failed'} (HTTP 403 {code}, after {attempts} attempts)."
+            " The API answers this way both for a key it does not recognize and when its"
+            " credential check fails for a moment. Check the credentials and workspace the SDK"
+            f" uses (BL_API_KEY and BL_WORKSPACE, or `bl login`{_workspace_hint()}); if they are"
+            " right, retry in a few seconds."
+        )
+    else:
+        action, docs_url = _server_field(body, "action"), _server_field(body, "docs_url")
+        if not (server or code or action or docs_url):
+            return None, retryable, wait, None
+        message = _with_status_and_code(server or "", status, code, action, docs_url)
+        if status == 400:
+            hint = _invalid_name_hint(sandbox_name)
+            if hint and message and not message.endswith((".", "!", "?")):
+                message += "."
+            message += hint
+    return message, retryable, wait, None
 
 
-def _auth_unavailable_signal(error: client_errors.UnexpectedStatus) -> tuple[bool, int | None]:
-    """Retryable flag and wait in seconds for a 503 AUTHENTICATION_UNAVAILABLE.
-
-    The server's signal wins: the X-Should-Retry header, then the body's
-    ``retryable``; Retry-After gives the wait. Without a signal it is retryable.
-    """
-    headers = error.response.headers if error.response is not None else None
-    retryable = client_errors._should_retry_header(headers)
-    if retryable is None:
-        retryable = error.retryable if isinstance(error.retryable, bool) else True
-    value = client_errors._retry_after_header(headers)
-    if value is None and isinstance(error.body, dict):
-        for key in ("retry_after", "retryAfter", "retry_after_seconds"):
-            value = client_errors._safe_retry_after_value(error.body.get(key))
-            if value is not None:
-                break
-    wait = int(value) if value is not None and value.isdigit() else None
-    return retryable, wait
-
-
-def _explain_create_error(error: client_errors.UnexpectedStatus) -> None:
+def _explain_create_error(
+    error: client_errors.UnexpectedStatus, sandbox_name: str | None = None, attempts: int = 1
+) -> None:
     """Say in the message whether a rejected creation can be retried.
 
     Quota and rate-limit errors share HTTP 429 but need opposite handling;
@@ -450,50 +472,20 @@ def _explain_create_error(error: client_errors.UnexpectedStatus) -> None:
     AUTHENTICATION_UNAVAILABLE is the API failing to check credentials for a
     moment, not a credential or permission problem.
     """
-    if error.status_code == 503 and error.code == "AUTHENTICATION_UNAVAILABLE":
-        error.retryable, wait = _auth_unavailable_signal(error)
+    headers = error.response.headers if error.response is not None else None
+    message, retryable, wait, code = _create_failure(
+        error.status_code, error.body, headers, sandbox_name, attempts
+    )
+    if code is not None:
+        error.code = code
+    if retryable is not None:
+        error.retryable = retryable
         error.retry_after_seconds = wait
-        advice = f"retry after {wait} s" if wait is not None else "retry in a few seconds"
-        if not error.retryable:
-            advice = "the server says not to retry"
-        server = _server_message(error.body) or "Unable to verify credentials"
-        message = (
-            f"{server} (HTTP 503 AUTHENTICATION_UNAVAILABLE: the API could not check"
-            f" credentials for a moment; not a credential or permission error; {advice})"
-        )
-    elif error.status_code == 403 and error.code == REQUEST_BLOCKED_CODE:
-        error.retryable = False
-        message = _request_blocked_message(
-            _server_message(error.body), _server_field(error.body, "action")
-        )
-    elif error.status_code == 403 and _is_edge_block_page(error.content):
-        error.code = REQUEST_BLOCKED_CODE
-        error.retryable = False
-        message = _request_blocked_message(None, None)
-    elif error.status_code == 403 and not _has_json_error_body(error.content):
-        message = EDGE_BLOCKED_MESSAGE
-    else:
-        wait = _retry_after_seconds(error)
-        server = _server_message(error.body)
-        explained = _limit_explanation(error.status_code, error.code, server, wait)
-        if explained is None:
-            # No advice of the SDK's own: name the code and pass on the API's action.
-            action, docs_url = (
-                _server_field(error.body, "action"),
-                _server_field(error.body, "docs_url"),
-            )
-            code = _body_code(error.body)
-            if not (server or code or action):
-                return
-            message = _with_status_and_code(server or "", error.status_code, code, action, docs_url)
-            error.message = message
-            error.args = (message,)
-            return
-        message, error.retryable = explained
-        if error.retryable:
-            error.retry_after_seconds = wait
-    error.message = message
-    error.args = (message,)
+        if not retryable and isinstance(error, client_errors.APIStatusError):
+            error.retry_after = None
+    if message is not None:
+        error.message = message
+        error.args = (message,)
 
 
 def _create_error(
@@ -514,20 +506,22 @@ def _create_error(
             )
         else:
             limit_error = client_errors.from_response(429, json.dumps(error.to_dict()).encode())
-        _explain_create_error(limit_error)
+        _explain_create_error(limit_error, sandbox_name, attempts)
         return limit_error
-    code = _registered_code(error) or None
-    if status_code == 403 and code == REQUEST_BLOCKED_CODE:
-        body = error.to_dict()
-        message = _request_blocked_message(_server_message(body), _server_field(body, "action"))
-    else:
-        message = _create_error_message(error, sandbox_name, attempts)
-    api_error = SandboxAPIError(message, status_code=status_code, code=code, error=error)
-    if (
-        code in ("AUTHENTICATION_FAILED", REQUEST_BLOCKED_CODE)
-        or _limit_explanation(status_code, code, None, None) is not None
-    ):
-        api_error.retryable = False
+    body = _sandbox_error_body(error)
+    headers = error._response.headers if error._response is not None else None
+    message, retryable, wait, code = _create_failure(
+        status_code, body, headers, sandbox_name, attempts
+    )
+    api_error = SandboxAPIError(
+        message or _with_status_and_code("Sandbox creation failed", status_code, _body_code(body)),
+        status_code=status_code,
+        code=code or _registered_code(error) or None,
+        error=error,
+    )
+    if retryable is not None:
+        api_error.retryable = retryable
+        api_error.retry_after_seconds = wait
     return api_error
 
 
@@ -1412,7 +1406,7 @@ class SandboxInstance:
                 except client_errors.UnexpectedStatus as e:
                     _raise_if_creation_timeout(e, _sandbox_name(sandbox), timeout)
                     if attempts > CREATE_AUTH_RETRIES or not _is_transient_create_auth_failure(e):
-                        _explain_create_error(e)
+                        _explain_create_error(e, _sandbox_name(sandbox), attempts)
                         raise
                     failure: object = e
                 else:

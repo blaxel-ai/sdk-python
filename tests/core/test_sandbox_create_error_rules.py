@@ -201,3 +201,226 @@ async def test_error_envelope_message_is_used_and_its_code_stays_out_of_the_suff
         await _create(sync)
 
     assert str(excinfo.value) == "Sandbox name is taken (HTTP 409)"
+
+
+@pytest.mark.parametrize("sync", [False, True])
+@pytest.mark.parametrize(
+    "headers, clause, wait",
+    [
+        ({"X-Should-Retry": "true", "Retry-After": "5"}, "retry after 5 s", 5),
+        ({"X-Should-Retry": " TRUE "}, "retry with backoff", None),
+    ],
+)
+async def test_quota_429_follows_a_server_that_says_to_retry(
+    monkeypatch, sync, headers, clause, wait
+):
+    body = {"code": "QUOTA_EXCEEDED", "message": "Sandbox quota exceeded", "status_code": 429}
+    _mock_create(monkeypatch, 429, body, headers)
+
+    with pytest.raises(client_errors.QuotaExceededError) as excinfo:
+        await _create(sync)
+
+    error = excinfo.value
+    assert error.retryable is True
+    assert error.retry_after_seconds == wait
+    assert "not retryable" not in str(error)
+    assert str(error) == f"Sandbox quota exceeded (HTTP 429 QUOTA_EXCEEDED: {clause}: {QUOTAS})"
+
+
+@pytest.mark.parametrize("sync", [False, True])
+async def test_rate_limit_follows_a_body_that_says_not_to_retry(monkeypatch, sync):
+    body = {
+        "code": "WORKSPACE_RATE_LIMIT_EXCEEDED",
+        "message": "Too many sandbox creations",
+        "status_code": 429,
+        "retryable": False,
+    }
+    _mock_create(monkeypatch, 429, body, {"Retry-After": "7"})
+
+    with pytest.raises(client_errors.RateLimitError) as excinfo:
+        await _create(sync)
+
+    error = excinfo.value
+    assert error.retryable is False
+    assert error.retry_after_seconds is None
+    assert str(error) == (
+        "Too many sandbox creations (HTTP 429 WORKSPACE_RATE_LIMIT_EXCEEDED: too many creations"
+        " in flight in this workspace; the server says not to retry)"
+    )
+
+
+@pytest.mark.parametrize("sync", [False, True])
+async def test_quota_400_follows_a_server_that_says_to_retry(monkeypatch, sync):
+    body = {"code": "QUOTA_EXCEEDED", "message": "Volume too big", "status_code": 400}
+    _mock_create(monkeypatch, 400, body, {"X-Should-Retry": "true", "Retry-After": "9"})
+
+    with pytest.raises(SandboxAPIError) as excinfo:
+        await _create(sync)
+
+    error = excinfo.value
+    assert error.retryable is True
+    assert error.retry_after_seconds == 9
+    assert str(error) == f"Volume too big (HTTP 400 QUOTA_EXCEEDED: retry after 9 s: {QUOTAS})"
+
+
+@pytest.mark.parametrize("sync", [False, True])
+async def test_invalid_api_key_follows_a_server_that_says_to_retry(monkeypatch, sync):
+    body = {
+        "code": "AUTHENTICATION_FAILED",
+        "message": "The API key is not valid",
+        "status_code": 403,
+    }
+    _mock_create(monkeypatch, 403, body, {"X-Should-Retry": "true", "Retry-After": "4"})
+
+    with pytest.raises(SandboxAPIError) as excinfo:
+        await _create(sync)
+
+    error = excinfo.value
+    assert error.retryable is True
+    assert error.retry_after_seconds == 4
+    assert str(error) == (
+        "The API key is not valid (HTTP 403 AUTHENTICATION_FAILED: this API key is not valid;"
+        " retry after 4 s). Check the API key the SDK sends (BL_API_KEY) for a typo or a"
+        " missing part; if it was deleted, create a new one in the Blaxel Console."
+    )
+
+
+async def test_request_blocked_follows_a_server_that_says_to_retry(monkeypatch):
+    body = {"code": "REQUEST_BLOCKED", "message": "Blocked", "status_code": 403}
+    _mock_create(monkeypatch, 403, body, {"X-Should-Retry": "true"})
+
+    with pytest.raises(SandboxAPIError) as excinfo:
+        await SandboxInstance.create(CONFIG)
+
+    assert excinfo.value.retryable is True
+    assert str(excinfo.value).startswith(
+        "Blocked (HTTP 403 REQUEST_BLOCKED: blocked at the edge before the API read the request"
+    )
+
+
+RETRY_CLAUSES = ("retry after", "retry with backoff", "retry in a few seconds")
+NO_RETRY_CLAUSES = ("not retryable", "not retried", "says not to retry")
+DEFAULTS = [
+    (429, "QUOTA_EXCEEDED", False),
+    (400, "QUOTA_EXCEEDED", False),
+    (429, "WORKSPACE_RATE_LIMIT_EXCEEDED", True),
+    (429, "RATE_LIMIT_EXCEEDED", True),
+    (503, "AUTHENTICATION_UNAVAILABLE", True),
+    (403, "AUTHENTICATION_FAILED", False),
+    (401, "AUTHENTICATION_FAILED", False),
+]
+SIGNALS = [
+    ({}, {}, None),
+    ({"X-Should-Retry": "true"}, {}, True),
+    ({"X-Should-Retry": "false"}, {}, False),
+    ({}, {"retryable": True}, True),
+    ({}, {"retryable": False}, False),
+    ({"X-Should-Retry": "false"}, {"retryable": True}, False),
+]
+
+
+@pytest.mark.parametrize("status, code, default", DEFAULTS)
+@pytest.mark.parametrize("headers, extra, signal", SIGNALS)
+@pytest.mark.parametrize("retry_after", [None, "3"])
+async def test_retryable_and_the_message_never_disagree(
+    monkeypatch, sleeps, status, code, default, headers, extra, signal, retry_after
+):
+    body = {"code": code, "message": "m", "status_code": status, **extra}
+    if retry_after:
+        headers = {**headers, "Retry-After": retry_after}
+    _mock_create(monkeypatch, status, body, headers)
+
+    with pytest.raises((SandboxAPIError, client_errors.UnexpectedStatus)) as excinfo:
+        await SandboxInstance.create(CONFIG)
+
+    error = excinfo.value
+    expected = default if signal is None else signal
+    message = str(error)
+    assert error.retryable is expected
+    if expected:
+        assert any(clause in message for clause in RETRY_CLAUSES), message
+        assert not any(clause in message for clause in NO_RETRY_CLAUSES), message
+        assert error.retry_after_seconds == (int(retry_after) if retry_after else None)
+    else:
+        assert not any(clause in message for clause in RETRY_CLAUSES), message
+        assert any(clause in message for clause in NO_RETRY_CLAUSES), message
+        assert error.retry_after_seconds is None
+
+
+@pytest.mark.parametrize("sync", [False, True])
+@pytest.mark.parametrize(
+    "body, headers",
+    [
+        (
+            {
+                "code": "FORBIDDEN",
+                "message": "Request blocked",
+                "status_code": 403,
+                "error": {"error_code": "REQUEST_BLOCKED"},
+            },
+            {},
+        ),
+        (
+            {
+                "code": "FORBIDDEN",
+                "message": "Request blocked",
+                "status_code": 403,
+                "error": {"code": "REQUEST_BLOCKED"},
+            },
+            {},
+        ),
+        (
+            {"code": "FORBIDDEN", "message": "Request blocked", "status_code": 403},
+            {"X-Blaxel-Error-Code": "REQUEST_BLOCKED"},
+        ),
+        ({"code": 403, "error_code": "REQUEST_BLOCKED", "error": "Request blocked"}, {}),
+        (b"", {"X-Blaxel-Error-Code": "REQUEST_BLOCKED"}),
+        (b"Request blocked.", {}),
+    ],
+)
+async def test_request_blocked_is_read_from_error_code_the_envelope_and_the_header(
+    monkeypatch, sync, body, headers
+):
+    calls = _mock_create(monkeypatch, 403, body, headers)
+
+    with pytest.raises((SandboxAPIError, client_errors.UnexpectedStatus)) as excinfo:
+        await _create(sync)
+
+    error = excinfo.value
+    assert len(calls) == 1
+    assert error.code == "REQUEST_BLOCKED"
+    assert error.retryable is False
+    assert str(error).startswith(
+        "Request blocked (HTTP 403 REQUEST_BLOCKED: blocked at the edge before the API read"
+    )
+
+
+@pytest.mark.parametrize("sync", [False, True])
+@pytest.mark.parametrize(
+    "content",
+    [json.dumps({"documentation": "https://docs.blaxel.ai"}).encode(), b"", b"<html/>"],
+)
+async def test_403_without_an_api_error_body_is_not_a_quota(monkeypatch, sync, content):
+    _mock_create(monkeypatch, 403, content)
+
+    with pytest.raises(client_errors.UnexpectedStatus) as excinfo:
+        await _create(sync)
+
+    assert str(excinfo.value) == async_module.EDGE_BLOCKED_MESSAGE
+
+
+@pytest.mark.parametrize("sync", [False, True])
+async def test_retry_after_header_wins_over_the_body(monkeypatch, sync):
+    body = {
+        "code": "RATE_LIMIT_EXCEEDED",
+        "message": "Slow down",
+        "status_code": 429,
+        "retry_after": 30,
+    }
+    _mock_create(monkeypatch, 429, body, {"Retry-After": "5"})
+
+    with pytest.raises(client_errors.RateLimitError) as excinfo:
+        await _create(sync)
+
+    assert excinfo.value.retry_after_seconds == 5
+    assert str(excinfo.value).endswith("; retry after 5 s)")

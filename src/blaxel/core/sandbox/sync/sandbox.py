@@ -752,7 +752,7 @@ class SyncSandboxInstance:
                 except client_errors.UnexpectedStatus as e:
                     _raise_if_creation_timeout(e, _sandbox_name(sandbox), timeout)
                     if attempts > CREATE_AUTH_RETRIES or not _is_transient_create_auth_failure(e):
-                        _explain_create_error(e)
+                        _explain_create_error(e, _sandbox_name(sandbox), attempts)
                         raise
                     failure: object = e
                 else:

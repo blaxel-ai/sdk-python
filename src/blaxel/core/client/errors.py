@@ -2,14 +2,18 @@
 
 import json
 import re
-from datetime import timezone
-from email.utils import format_datetime, parsedate_to_datetime
 from http import HTTPStatus
 from typing import Any, Callable, Mapping, TypeVar
 
 import httpx
 
-from blaxel.core.errors import BlaxelError, _decode_error_body, _response_snapshot
+from blaxel.core.errors import (
+    BlaxelError,
+    _decode_error_body,
+    _response_snapshot,
+    _retry_after,
+    _retry_signal,
+)
 
 _MAX_JSON_INSPECTION_BYTES = 64 * 1024
 _STABLE_CODE_PATTERN = re.compile(r"^[A-Z][A-Z0-9_]{1,127}$")
@@ -32,32 +36,10 @@ def _safe_body_preview(content: bytes) -> str:
     return f"<response body: {len(content)} bytes>"
 
 
-def _safe_retry_after_value(value: Any) -> str | None:
-    if isinstance(value, bool):
-        return None
-    if isinstance(value, int) and 0 <= value <= 9_999_999_999:
-        return str(value)
-    if not isinstance(value, str):
-        return None
-
-    value = value.strip()
-    if re.fullmatch(r"[0-9]{1,10}", value):
-        return value
-    try:
-        retry_at = parsedate_to_datetime(value)
-    except (TypeError, ValueError, OverflowError):
-        return None
-    if retry_at is None or retry_at.tzinfo is None:
-        return None
-    return format_datetime(retry_at.astimezone(timezone.utc), usegmt=True)
-
-
-def _extract_error_metadata(
-    content: bytes,
-) -> tuple[str | None, bool | None, str | None]:
+def _extract_error_code(content: bytes) -> str | None:
     parsed = _json_body(content)
     if parsed is None:
-        return None, None, None
+        return None
 
     nested_error = parsed.get("error")
     sources = [nested_error, parsed] if isinstance(nested_error, dict) else [parsed]
@@ -66,52 +48,13 @@ def _extract_error_metadata(
         # v1 bodies carry the registered code and retry fields in details.
         sources.append(details)
 
-    error_code: str | None = None
-    retryable: bool | None = None
-    retry_after: str | None = None
     # error_code first, in any source: v0 bodies keep the HTTP status in code,
     # v1 bodies a generic name.
     for key in ("error_code", "code", "type"):
         for source in sources:
             candidate = source.get(key) if isinstance(source, dict) else None
             if isinstance(candidate, str) and _STABLE_CODE_PATTERN.fullmatch(candidate):
-                error_code = candidate
-                break
-        if error_code is not None:
-            break
-    for source in sources:
-        if not isinstance(source, dict):
-            continue
-        candidate_retryable = source.get("retryable")
-        if retryable is None and isinstance(candidate_retryable, bool):
-            retryable = candidate_retryable
-        if retry_after is None:
-            for key in ("retry_after", "retryAfter", "retry_after_seconds"):
-                retry_after = _safe_retry_after_value(source.get(key))
-                if retry_after is not None:
-                    break
-
-    return error_code, retryable, retry_after
-
-
-def _retry_after_header(headers: Mapping[str, str] | None) -> str | None:
-    if headers is None:
-        return None
-    for key, value in headers.items():
-        if isinstance(key, str) and key.lower() == "retry-after":
-            return _safe_retry_after_value(value)
-    return None
-
-
-def _should_retry_header(headers: Mapping[str, str] | None) -> bool | None:
-    """The server's X-Should-Retry decision, which wins over the body and the status."""
-    if headers is None:
-        return None
-    for key, value in headers.items():
-        if isinstance(key, str) and key.lower() == "x-should-retry":
-            normalized = str(value).strip().lower()
-            if normalized in ("true", "false"):
-                return normalized == "true"
+                return candidate
     return None
 
 
@@ -181,12 +124,12 @@ class APIStatusError(UnexpectedStatus):
         response: httpx.Response | None = None,
     ):
         super().__init__(status_code, content, headers, response=response)
-        self.error_code, legacy_retryable, body_retry_after = _extract_error_metadata(content)
+        self.error_code = _extract_error_code(content)
         if self.code is None:
             self.code = self.error_code
-        header_retry = _should_retry_header(headers)
-        self.retryable = header_retry if header_retry is not None else legacy_retryable
-        self.retry_after = _retry_after_header(headers) or body_retry_after
+        inspected = _json_body(content)
+        self.retryable = _retry_signal(headers, inspected)
+        self.retry_after = _retry_after(headers, inspected)
         self.retry_after_seconds = (
             int(self.retry_after)
             if self.retry_after is not None and self.retry_after.isdigit()
@@ -219,7 +162,7 @@ class QuotaExceededError(APIStatusError):
     """Raised for an HTTP 429 with code QUOTA_EXCEEDED: a quota is used up.
 
     Not a RateLimitError, because retrying does not help until usage drops or
-    the quota is raised. ``retryable`` is always False.
+    the quota is raised. ``retryable`` is False unless the server says to retry.
     """
 
     def __init__(
@@ -231,7 +174,8 @@ class QuotaExceededError(APIStatusError):
         response: httpx.Response | None = None,
     ):
         super().__init__(status_code, content, headers, response=response)
-        self.retryable = False
+        signal = _retry_signal(headers, _json_body(content))
+        self.retryable = signal if signal is not None else False
 
 
 def from_response(
@@ -245,7 +189,7 @@ def from_response(
     if status_code == HTTPStatus.CONFLICT:
         return ConflictError(status_code, content, headers, response=response)
     if status_code == HTTPStatus.TOO_MANY_REQUESTS:
-        if _extract_error_metadata(content)[0] == "QUOTA_EXCEEDED":
+        if _extract_error_code(content) == "QUOTA_EXCEEDED":
             return QuotaExceededError(status_code, content, headers, response=response)
         return RateLimitError(status_code, content, headers, response=response)
     return UnexpectedStatus(status_code, content, headers, response=response)

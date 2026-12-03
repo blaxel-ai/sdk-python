@@ -1,7 +1,11 @@
 """Shared exceptions and the error shapes returned by Blaxel backends."""
 
 import json
+import math
+import re
 from collections.abc import Mapping, Sequence
+from datetime import datetime, timezone
+from email.utils import format_datetime, parsedate_to_datetime
 from typing import Any, Literal, TypedDict, TypeGuard, TypeVar, Union, overload
 
 import httpx
@@ -259,6 +263,77 @@ def _should_retry(headers: Mapping[str, str] | None) -> bool | None:
     return normalized == "true" if normalized in ("true", "false") else None
 
 
+REQUEST_BLOCKED_CODE = "REQUEST_BLOCKED"
+_RETRY_AFTER_KEYS = ("retry_after", "retryAfter", "retry_after_seconds")
+
+
+def _retry_signal(headers: Mapping[str, str] | None, body: Any) -> bool | None:
+    should_retry = _should_retry(headers)
+    return should_retry if should_retry is not None else _body_metadata(body)[1]
+
+
+def _retry_after_value(value: Any) -> str | None:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int) and 0 <= value <= 9_999_999_999:
+        return str(value)
+    if not isinstance(value, str):
+        return None
+
+    value = value.strip()
+    if re.fullmatch(r"[0-9]{1,10}", value):
+        return value
+    try:
+        retry_at = parsedate_to_datetime(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if retry_at is None or retry_at.tzinfo is None:
+        return None
+    return format_datetime(retry_at.astimezone(timezone.utc), usegmt=True)
+
+
+def _retry_after(headers: Mapping[str, str] | None, body: Any) -> str | None:
+    value = _retry_after_value(_read_header(headers, "retry-after"))
+    if value is not None or not isinstance(body, dict):
+        return value
+    for source in (body.get("error"), body, body.get("details")):
+        if isinstance(source, dict):
+            for key in _RETRY_AFTER_KEYS:
+                value = _retry_after_value(source.get(key))
+                if value is not None:
+                    return value
+    return None
+
+
+def _retry_after_seconds(value: str | None) -> int | None:
+    if value is None:
+        return None
+    if value.isdigit():
+        return int(value)
+    try:
+        retry_at = parsedate_to_datetime(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return max(0, math.ceil((retry_at - datetime.now(timezone.utc)).total_seconds()))
+
+
+def _is_edge_block(body: Any, headers: Mapping[str, str] | None) -> bool:
+    header = _read_header(headers, "x-blaxel-error-code")
+    if header is not None and header.strip() == REQUEST_BLOCKED_CODE:
+        return True
+    if isinstance(body, str):
+        return "request blocked" in body.lower()
+    if not isinstance(body, dict):
+        return False
+    nested = body.get("error")
+    sources = (body, nested) if isinstance(nested, dict) else (body,)
+    return any(
+        source.get(key) == REQUEST_BLOCKED_CODE
+        for source in sources
+        for key in ("error_code", "code")
+    )
+
+
 class BlaxelError(Exception):
     """Common base for Blaxel API errors, without wrapping network/validation failures.
 
@@ -305,7 +380,7 @@ class BlaxelError(Exception):
             if body is None:
                 body = _decode_error_body(response.content)
             headers = response.headers
-        parsed_code, retryable = _body_metadata(body)
+        parsed_code = _body_metadata(body)[0]
         self.status = status
         self.code = code if code is not None else parsed_code
         if self.code is None:
@@ -315,8 +390,7 @@ class BlaxelError(Exception):
             (value for name in _REQUEST_ID_HEADERS if (value := _read_header(headers, name))),
             None,
         )
-        should_retry = _should_retry(headers)
-        self.retryable = should_retry if should_retry is not None else retryable
+        self.retryable = _retry_signal(headers, body)
         self.safe_to_retry_request = _body_bool(body, "safe_to_retry_request")
         self.dispatch_state = _body_text(body, "dispatch_state")
         self.action = _body_text(body, "action")
