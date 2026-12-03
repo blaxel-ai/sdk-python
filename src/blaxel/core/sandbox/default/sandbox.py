@@ -190,6 +190,7 @@ def _raise_if_creation_timeout(
 CREATE_AUTH_RETRIES = 2
 CREATE_AUTH_RETRY_BASE_DELAY_SECONDS = 0.5
 CREATE_AUTH_RETRY_MAX_DELAY_SECONDS = 2.0
+CREATE_RETRY_AFTER_MAX_SECONDS = 10
 
 
 def _error_status(error: SandboxError) -> int | None:
@@ -271,8 +272,22 @@ def _create_auth_retry_wait(error: object, attempt: int) -> float:
     if parts is not None and parts[0] == 503:
         wait = _retry_after_seconds(_retry_after(parts[2], parts[1]))
         if wait is not None:
-            return float(wait)
+            return float(min(wait, CREATE_RETRY_AFTER_MAX_SECONDS))
     return _create_auth_retry_delay(attempt)
+
+
+def _create_deadline(timeout: int | None) -> float | None:
+    return None if timeout is None else time.monotonic() + timeout
+
+
+def _create_retry_delay(failure: object, attempts: int, deadline: float | None) -> float | None:
+    if attempts > CREATE_AUTH_RETRIES or not _is_transient_create_auth_failure(failure):
+        return None
+    delay = _create_auth_retry_wait(failure, attempts)
+    if deadline is None:
+        return delay
+    left = deadline - time.monotonic()
+    return min(delay, left) if left > 0 else None
 
 
 def _with_status_and_code(
@@ -1388,6 +1403,7 @@ class SandboxInstance:
             drives.start()
         try:
             body = _create_body(sandbox)
+            deadline = _create_deadline(timeout)
             attempts = 0
             while True:
                 attempts += 1
@@ -1405,18 +1421,16 @@ class SandboxInstance:
                             )
                 except client_errors.UnexpectedStatus as e:
                     _raise_if_creation_timeout(e, _sandbox_name(sandbox), timeout)
-                    if attempts > CREATE_AUTH_RETRIES or not _is_transient_create_auth_failure(e):
+                    delay = _create_retry_delay(e, attempts, deadline)
+                    if delay is None:
                         _explain_create_error(e, _sandbox_name(sandbox), attempts)
                         raise
-                    failure: object = e
                 else:
-                    if attempts > CREATE_AUTH_RETRIES or not _is_transient_create_auth_failure(
-                        response
-                    ):
+                    delay = _create_retry_delay(response, attempts, deadline)
+                    if delay is None:
                         break
-                    failure = response
                 logger.debug("Sandbox creation hit a transient authentication failure, retrying")
-                await asyncio.sleep(_create_auth_retry_wait(failure, attempts))
+                await asyncio.sleep(delay)
 
             # Check if response is an error
             if isinstance(response, SandboxError):

@@ -1,4 +1,5 @@
 import json
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -424,3 +425,44 @@ async def test_retry_after_header_wins_over_the_body(monkeypatch, sync):
 
     assert excinfo.value.retry_after_seconds == 5
     assert str(excinfo.value).endswith("; retry after 5 s)")
+
+
+@pytest.mark.parametrize("sync", [False, True])
+async def test_retry_after_between_create_attempts_is_capped(monkeypatch, sleeps, sync):
+    calls = _mock_create(monkeypatch, 503, AUTH_UNAVAILABLE, {"Retry-After": "3600"})
+
+    with pytest.raises(client_errors.UnexpectedStatus) as excinfo:
+        await _create(sync)
+
+    assert sleeps == [async_module.CREATE_RETRY_AFTER_MAX_SECONDS] * 2
+    assert async_module.CREATE_RETRY_AFTER_MAX_SECONDS == 10
+    assert len(calls) == 3
+    assert excinfo.value.status_code == 503
+
+
+@pytest.mark.parametrize("sync", [False, True])
+async def test_create_retries_stay_inside_the_create_timeout(monkeypatch, sync):
+    calls = _mock_create(monkeypatch, 503, AUTH_UNAVAILABLE, {"Retry-After": "3600"})
+    clock = SimpleNamespace(now=1_000.0)
+    slept: list[float] = []
+
+    def fake_sleep(seconds):
+        slept.append(seconds)
+        clock.now += seconds
+
+    async def fake_async_sleep(seconds):
+        fake_sleep(seconds)
+
+    fake_time = SimpleNamespace(monotonic=lambda: clock.now, sleep=fake_sleep)
+    monkeypatch.setattr(async_module, "time", fake_time)
+    monkeypatch.setattr(sync_module, "time", fake_time)
+    monkeypatch.setattr(async_module.asyncio, "sleep", fake_async_sleep)
+
+    with pytest.raises(client_errors.UnexpectedStatus) as excinfo:
+        await _create(sync, timeout=3)
+
+    assert sum(slept) <= 3
+    assert slept == [3.0]
+    assert len(calls) == 2
+    assert excinfo.value.status_code == 503
+    assert "AUTHENTICATION_UNAVAILABLE" in str(excinfo.value)
