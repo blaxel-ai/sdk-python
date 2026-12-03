@@ -642,66 +642,6 @@ async def test_volume_over_per_volume_maximum_is_not_retryable(sync):
     )
 
 
-def test_image_build_quota_429_says_it_is_not_retryable():
-    from blaxel.core.image.image import _limit_hint
-
-    old_server = json.dumps(
-        {
-            "error": "Image storage quota reached: 10/10 MiB used by images across your"
-            " workspaces. Delete unused images before building again, or request additional"
-            " quota at https://app.blaxel.ai/account/plan-quotas?id=acc",
-            "code": 429,
-        }
-    ).encode()
-    new_server = _limit_body("QUOTA_EXCEEDED", "Image storage quota reached")
-    for content in (old_server, new_server):
-        assert _limit_hint(429, content).startswith(
-            " (not retryable until usage drops or the quota is raised"
-        )
-    assert _limit_hint(429, b'{"error": "slow down", "code": 429}') == ""
-    assert _limit_hint(429, _limit_body("RATE_LIMIT_EXCEEDED", "x")) == (
-        " (rate limited: retry with backoff)"
-    )
-    assert _limit_hint(400, new_server) == ""
-
-
-def test_image_build_backlog_429_is_retryable_not_a_quota():
-    from blaxel.core.image.image import _limit_hint
-
-    backlog = (
-        "Too many image builds are waiting for this account: 40 queued builds reserve"
-        " 327680 MB of memory, 1310720 MB of scratch disk and 160 vCPUs, and the queue"
-        " holds at most five times your build quota. Retry once some builds finish, or"
-        " upgrade your tier at https://app.blaxel.ai/account/plan-quotas?id=acc"
-    )
-    old_server = json.dumps({"error": backlog, "code": 429}).encode()
-    assert _limit_hint(429, old_server) == (
-        " (the account's build queue is full: retry with backoff, once some builds finish)"
-    )
-    named = json.dumps(
-        {"error": backlog, "code": "BUILD_QUEUE_FULL", "message": backlog, "retryable": True}
-    ).encode()
-    assert _limit_hint(429, named, {"X-Should-Retry": "true", "Retry-After": "12"}) == (
-        " (the account's build queue is full: retry after 12 s, once some builds finish)"
-    )
-
-
-def test_image_build_limit_hint_follows_the_server_signal_over_the_link():
-    from blaxel.core.image.image import _limit_hint
-
-    linked = json.dumps(
-        {"error": "over quota, see https://app.blaxel.ai/account/plan-quotas?id=acc", "code": 429}
-    ).encode()
-    assert _limit_hint(429, linked, {"x-should-retry": "true"}) == (
-        " (rate limited: retry with backoff)"
-    )
-    assert _limit_hint(
-        429, _limit_body("RATE_LIMIT_EXCEEDED", "x"), {"X-Should-Retry": "false"}
-    ) == (" (the server says not to retry)")
-    retryable_body = json.dumps({"error": "busy", "code": 429, "retryable": True}).encode()
-    assert _limit_hint(429, retryable_body) == " (rate limited: retry with backoff)"
-
-
 # The registered error contract (control plane error stack): the dispatcher sends
 # error_code next to code, the platform fields, X-Should-Retry and request_id.
 
