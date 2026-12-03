@@ -702,6 +702,37 @@ def test_image_build_limit_hint_follows_the_server_signal_over_the_link():
     assert _limit_hint(429, retryable_body) == " (rate limited: retry with backoff)"
 
 
+def test_image_build_limit_hint_reads_the_registered_code():
+    from blaxel.core.image.image import _limit_hint
+
+    not_retryable = " (not retryable until usage drops or the quota is raised"
+    quota = json.dumps(
+        {
+            "error": "Image storage quota reached",
+            "code": 429,
+            "error_code": "QUOTA_EXCEEDED",
+            "retryable": False,
+        }
+    ).encode()
+    assert _limit_hint(429, quota, {"X-Should-Retry": "false"}).startswith(not_retryable)
+    queue = json.dumps(
+        {
+            "error": "Build queue full, see https://app.blaxel.ai/account/plan-quotas?id=acc",
+            "code": 429,
+            "error_code": "BUILD_QUEUE_FULL",
+        }
+    ).encode()
+    assert _limit_hint(429, queue) == (
+        " (the account's build queue is full: retry with backoff, once some builds finish)"
+    )
+    enveloped = json.dumps({"error": {"error_code": "QUOTA_EXCEEDED"}, "code": 429}).encode()
+    assert _limit_hint(429, enveloped).startswith(not_retryable)
+    header_only = b'{"error": "busy", "code": 429}'
+    assert _limit_hint(
+        429, header_only, {"X-Blaxel-Error-Code": "BUILD_QUEUE_FULL", "Retry-After": "5"}
+    ) == (" (the account's build queue is full: retry after 5 s, once some builds finish)")
+
+
 def test_image_build_limit_hint_reads_the_wait_like_create_errors():
     from blaxel.core.image.image import _limit_hint
 

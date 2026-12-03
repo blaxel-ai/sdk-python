@@ -39,7 +39,14 @@ from ..client.pagination import (
     normalize_cursor,
 )
 from ..client.types import Response
-from ..errors import _decode_error_body, _retry_after, _retry_after_seconds, _retry_signal
+from ..errors import (
+    _body_code,
+    _decode_error_body,
+    _read_header,
+    _retry_after,
+    _retry_after_seconds,
+    _retry_signal,
+)
 
 SANDBOX_API_IMAGE = "ghcr.io/blaxel-ai/sandbox"
 SANDBOX_API_PATH = "/usr/local/bin/sandbox-api"
@@ -151,11 +158,14 @@ def _limit_hint(status: int, content: bytes, headers: Mapping[str, str] | None =
     body = _decode_error_body(content)
     if not isinstance(body, dict):
         body = {}
-    code, message = body.get("code"), body.get("error") or body.get("message")
+    header = _read_header(headers, "x-blaxel-error-code")
+    code = _body_code(body) or (header or "").strip() or None
+    message = body.get("error") or body.get("message")
     message = message if isinstance(message, str) else ""
-    backlog = code == "BUILD_QUEUE_FULL" or (code == 429 and BUILD_BACKLOG_TEXT in message)
+    legacy = code is None and body.get("code") == 429
+    backlog = code == "BUILD_QUEUE_FULL" or (legacy and BUILD_BACKLOG_TEXT in message)
     quota = code == "QUOTA_EXCEEDED" or (
-        code == 429 and not backlog and "/account/plan-quotas" in message
+        legacy and not backlog and "/account/plan-quotas" in message
     )
 
     retryable = _retry_signal(headers, body)
