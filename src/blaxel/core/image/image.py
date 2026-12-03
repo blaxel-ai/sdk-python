@@ -13,7 +13,7 @@ import zipfile
 from dataclasses import dataclass, field
 from http import HTTPStatus
 from pathlib import Path
-from typing import Any, Callable, List
+from typing import Any, Callable, List, Mapping
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
@@ -39,6 +39,7 @@ from ..client.pagination import (
     normalize_cursor,
 )
 from ..client.types import Response
+from ..errors import _decode_error_body, _retry_after, _retry_after_seconds, _retry_signal
 
 SANDBOX_API_IMAGE = "ghcr.io/blaxel-ai/sandbox"
 SANDBOX_API_PATH = "/usr/local/bin/sandbox-api"
@@ -135,10 +136,53 @@ def _signed_build_metadata(
     return metadata, [name for name in requested if name not in metadata]
 
 
+QUOTAS_DOC_URL = "https://docs.blaxel.ai/Security/Quotas"
+BUILD_BACKLOG_TEXT = "builds are waiting"
+_RETRYABLE_LIMIT_CODES = (
+    "WORKSPACE_RATE_LIMIT_EXCEEDED",
+    "RATE_LIMIT_EXCEEDED",
+    "BUILD_QUEUE_FULL",
+)
+
+
+def _limit_hint(status: int, content: bytes, headers: Mapping[str, str] | None = None) -> str:
+    if status != 429:
+        return ""
+    body = _decode_error_body(content)
+    if not isinstance(body, dict):
+        body = {}
+    code, message = body.get("code"), body.get("error") or body.get("message")
+    message = message if isinstance(message, str) else ""
+    backlog = code == "BUILD_QUEUE_FULL" or (code == 429 and BUILD_BACKLOG_TEXT in message)
+    quota = code == "QUOTA_EXCEEDED" or (
+        code == 429 and not backlog and "/account/plan-quotas" in message
+    )
+
+    retryable = _retry_signal(headers, body)
+    if retryable is None and quota:
+        retryable = False
+    elif retryable is None and (backlog or code in _RETRYABLE_LIMIT_CODES):
+        retryable = True
+
+    if retryable is False:
+        if quota:
+            return f" (not retryable until usage drops or the quota is raised: {QUOTAS_DOC_URL})"
+        return " (the server says not to retry)"
+    if retryable is None:
+        return ""
+    wait = _retry_after_seconds(_retry_after(headers, body))
+    after = f"after {wait} s" if wait is not None else "with backoff"
+    if backlog:
+        return f" (the account's build queue is full: retry {after}, once some builds finish)"
+    return f" (rate limited: retry {after})"
+
+
 def _check_upload_response(response: Response[Sandbox], upload_url: str | None) -> str:
     if response.status_code.value >= 400:
+        status = response.status_code.value
         raise RuntimeError(
-            f"Failed to create sandbox: {response.status_code.value} - {response.content.decode()}"
+            f"Failed to create sandbox: {status} - {response.content.decode()}"
+            + _limit_hint(status, response.content, response.headers)
         )
     if not upload_url:
         raise RuntimeError("No upload URL returned from API")
