@@ -50,7 +50,6 @@ from ...client.models.error import Error
 from ...client.models.sandbox_error import SandboxError
 from ...client.pagination import AsyncPaginatedList, make_async_paginated_list, normalize_cursor
 from ...client.types import UNSET, Unset
-from ...common.polling import poll_delay_seconds
 from ...common.settings import settings
 from ...errors import _APIError
 from ..drift import RequestedSandbox, caller_stacklevel, drift_message, requested_from_model
@@ -768,17 +767,8 @@ class _AsyncSandboxCallDescriptor:
         deadline = time.monotonic() + max_wait / 1000
         entry_deadline = time.monotonic() + min(ARCHIVE_ENTRY_MAX_WAIT_MS, max_wait) / 1000
         started = False
-        attempt = 0
         while True:
-            # Until the operation is seen pending, read at the first interval:
-            # a backed-off sleep could pass the entry grace window or miss a
-            # short pending status.
-            if started:
-                attempt += 1
-            remaining = max(deadline - time.monotonic(), 0.0)
-            await asyncio.sleep(
-                min(poll_delay_seconds(max(attempt, 1), interval / 1000), remaining)
-            )
+            await asyncio.sleep(interval / 1000)
             response = await get_sandbox(sandbox_name, client=client)
             sandbox = _unwrap_response(response, f"read sandbox {sandbox_name}")
             status = _status_of(sandbox)
@@ -1974,10 +1964,6 @@ SandboxInstance.archive = _AsyncSandboxCallDescriptor(
     saved processes start again from their configuration when the sandbox is
     unarchived. The export runs in the background: this waits until the sandbox
     is ARCHIVED, pass ``wait=False`` to return as soon as it is launched.
-
-    ``max_wait`` (ms, default 30 minutes) bounds the wait. ``interval`` (ms,
-    default 2 seconds) is the first delay between status reads; later reads
-    back off with jitter up to 30 seconds (or ``interval`` if larger).
     """,
 )
 SandboxInstance.unarchive = _AsyncSandboxCallDescriptor(
@@ -1993,9 +1979,5 @@ SandboxInstance.unarchive = _AsyncSandboxCallDescriptor(
     filesystem is written back over its image. This waits until the restore is
     done and the saved processes are running again; pass ``wait=False`` to return
     while the sandbox is still UNARCHIVING.
-
-    ``max_wait`` (ms, default 30 minutes) bounds the wait. ``interval`` (ms,
-    default 2 seconds) is the first delay between status reads; later reads
-    back off with jitter up to 30 seconds (or ``interval`` if larger).
     """,
 )
