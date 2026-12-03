@@ -600,7 +600,6 @@ def test_known_code_literal_matches_typescript_contract():
 
 
 FEATURE_MESSAGE = "Sandbox snapshot/fork feature is not enabled for this workspace"
-# A generic /v0 endpoint keeps the HTTP status in "code".
 FEATURE_V0 = {
     "error": FEATURE_MESSAGE,
     "code": 403,
@@ -611,7 +610,6 @@ FEATURE_V0 = {
     "status": 403,
     "origin": "platform",
 }
-# The sandbox fork endpoint sends the registered code in "code".
 FEATURE_FORK = {
     "code": "FEATURE_NOT_ENABLED",
     "feature": "fork",
@@ -655,12 +653,9 @@ def test_feature_not_enabled_from_the_header_alone():
 @pytest.mark.parametrize(
     "body",
     [
-        # Role and credential 403s.
         {"error": "no role in workspace", "code": 403, "error_code": "WORKSPACE_ACCESS_DENIED"},
         {"code": "UNAUTHORIZED", "message": "denied", "status_code": 403},
-        # The body before the code existed: the message alone is not matched.
         {"code": 403, "error": FEATURE_MESSAGE},
-        # A feature field on another code.
         {"code": "FORK_FAILED", "message": "boom", "status_code": 500, "feature": "fork"},
     ],
 )

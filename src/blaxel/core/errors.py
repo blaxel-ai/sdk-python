@@ -81,8 +81,6 @@ BlaxelErrorCode = Literal[
     "HANDLER_ERROR",
     "INTERNAL_ERROR",
     "UNKNOWN_ERROR",
-    # Control plane: a generic body keeps the HTTP status in "code" and sends
-    # these in "error_code"; the fork body sends them in "code".
     "FEATURE_NOT_ENABLED",
 ]
 BlaxelErrorCodeValue = Union[BlaxelErrorCode, str, int]
@@ -308,20 +306,6 @@ FEATURE_NOT_ENABLED = "FEATURE_NOT_ENABLED"
 
 
 def is_feature_not_enabled_error(err: object, feature: str | None = None) -> TypeGuard[BlaxelError]:
-    """Check for a 403 FEATURE_NOT_ENABLED, optionally for one feature key.
-
-    The workspace does not have the feature, for example ``"fork"`` for
-    snapshots and forks; ``err.feature`` holds the key. This is not a role or
-    credential problem: a new API key, a higher role or a retry will not help.
-    Continue without the feature or ask support to enable it.
-
-    To check before calling, read the workspace's features (``GET /v0/features``,
-    ``get_workspace_features``): the response lists only the enabled ones, by the
-    same key.
-
-    Reads ``code``, the body's ``code`` and ``error_code``, then the
-    ``X-Blaxel-Error-Code`` header, since resource wrappers keep a legacy ``code``.
-    """
     if not isinstance(err, BlaxelError):
         return False
     headers = err.response.headers if err.response is not None else None
