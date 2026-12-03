@@ -1,5 +1,3 @@
-"""Status waits back off with jitter instead of polling at a fixed interval."""
-
 import pytest
 
 from blaxel.core.common import backoff

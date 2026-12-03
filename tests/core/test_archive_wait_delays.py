@@ -1,5 +1,3 @@
-"""Archive and unarchive waits read at the first interval until the operation is seen pending."""
-
 import asyncio
 from types import SimpleNamespace
 
@@ -12,8 +10,6 @@ INTERVAL_MS = 2_000
 
 
 def _statuses(entry: str, pending: str, target: str) -> list[str]:
-    # Long enough at the entry status that an unbounded backoff would grow
-    # well past the first interval before the pending status shows up.
     return [entry] * 8 + [pending] * 6 + [target]
 
 
@@ -30,7 +26,6 @@ def _check_delays(delays: list[float], entry_reads: int) -> None:
     before_start = delays[: entry_reads + 1]
     assert before_start == [INTERVAL_MS / 1000] * len(before_start), before_start
     assert min(delays) >= INTERVAL_MS / 1000
-    # Once pending, the wait backs off: a later read waits longer than the first interval.
     assert max(delays[entry_reads + 1 :]) > INTERVAL_MS / 1000
 
 

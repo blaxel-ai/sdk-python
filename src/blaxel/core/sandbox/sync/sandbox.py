@@ -150,9 +150,6 @@ class _SyncSandboxCallDescriptor:
         started = False
         attempt = 0
         while True:
-            # Until the operation is seen pending, read at the first interval:
-            # a backed-off sleep could pass the entry grace window or miss a
-            # short pending status.
             if started:
                 attempt += 1
             remaining = max(deadline - time.monotonic(), 0.0)
