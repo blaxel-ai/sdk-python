@@ -1,11 +1,11 @@
 import asyncio
-import random
 import time
 from collections.abc import Awaitable, Callable, Iterator
 from typing import TypeVar
 
 import httpx
 
+from ..common.backoff import backoff_delay_seconds
 from ..common.settings import settings
 
 T = TypeVar("T")
@@ -97,18 +97,6 @@ def is_retryable_read_error(error: Exception) -> bool:
     )
 
 
-def _backoff_delay_seconds(
-    attempt: int,
-    base_delay_seconds: float,
-    max_delay_seconds: float,
-) -> float:
-    if base_delay_seconds <= 0 or max_delay_seconds <= 0:
-        return 0
-    exponential = base_delay_seconds * (2 ** (attempt - 1))
-    capped = min(exponential, max_delay_seconds)
-    return capped + random.uniform(0, base_delay_seconds)
-
-
 async def retry_on_transient_reset_async(
     fn: Callable[[], Awaitable[T]],
     *,
@@ -125,7 +113,7 @@ async def retry_on_transient_reset_async(
             attempt += 1
             if retry_budget <= 0 or attempt > retry_budget or not is_transient_reset_error(error):
                 raise
-            delay = _backoff_delay_seconds(attempt, base_delay_seconds, max_delay_seconds)
+            delay = backoff_delay_seconds(attempt, base_delay_seconds, max_delay_seconds)
             if delay:
                 await asyncio.sleep(delay)
 
@@ -146,6 +134,6 @@ def retry_on_transient_reset(
             attempt += 1
             if retry_budget <= 0 or attempt > retry_budget or not is_transient_reset_error(error):
                 raise
-            delay = _backoff_delay_seconds(attempt, base_delay_seconds, max_delay_seconds)
+            delay = backoff_delay_seconds(attempt, base_delay_seconds, max_delay_seconds)
             if delay:
                 time.sleep(delay)
