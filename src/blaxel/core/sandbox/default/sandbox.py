@@ -230,7 +230,8 @@ def _create_auth_retry_wait(error: object, attempt: int) -> float:
 
 def _create_error_message(error: SandboxError, sandbox_name: str | None, attempts: int) -> str:
     """Message of the SandboxAPIError raised for a rejected creation."""
-    message = error.message if error.message else str(error)
+    body = _sandbox_error_body(error)
+    server = _server_message(body)
     code = _registered_code(error)
     if _is_transient_create_auth_failure(error):
         try:
@@ -239,25 +240,28 @@ def _create_error_message(error: SandboxError, sandbox_name: str | None, attempt
             workspace = None
         current = f"; current workspace: '{workspace}'" if workspace else ""
         return (
-            f"{message} (HTTP 403 {code}, after {attempts} attempts). The API answers"
-            " this way both for a key it does not recognize and when its credential check"
-            " fails for a moment. Check the credentials and workspace the SDK uses"
-            f" (BL_API_KEY and BL_WORKSPACE, or `bl login`{current}); if they are right,"
+            f"{server or 'Authorization failed'} (HTTP 403 {code}, after {attempts} attempts)."
+            " The API answers this way both for a key it does not recognize and when its"
+            " credential check fails for a moment. Check the credentials and workspace the SDK"
+            f" uses (BL_API_KEY and BL_WORKSPACE, or `bl login`{current}); if they are right,"
             " retry in a few seconds."
         )
     if code == "AUTHENTICATION_FAILED":
         return (
-            f"{error.message or 'This API key is not valid'} (HTTP {_error_status(error)}"
+            f"{server or 'This API key is not valid'} (HTTP {_error_status(error)}"
             " AUTHENTICATION_FAILED: this API key is not valid; not retried, the same key is"
             " refused every time). Check the API key the SDK sends (BL_API_KEY) for a typo or"
             " a missing part; if it was deleted, create a new one in the Blaxel Console."
         )
-    explained = _limit_explanation(_error_status(error), code, error.message, None)
+    explained = _limit_explanation(_error_status(error), code, server, None)
     if explained is not None:
         return explained[0]
-    body = error.to_dict()
     message = _with_status_and_code(
-        message, _error_status(error), code, _server_action(body), _server_docs_url(body)
+        server or "",
+        _error_status(error),
+        code,
+        _server_field(body, "action"),
+        _server_field(body, "docs_url"),
     )
     if _error_status(error) == 400:
         hint = _invalid_name_hint(sandbox_name)
@@ -327,37 +331,44 @@ def _retry_after_seconds(error: client_errors.UnexpectedStatus) -> int | None:
     return max(0, math.ceil((retry_at - datetime.now(timezone.utc)).total_seconds()))
 
 
+def _server_field(body: Any, key: str) -> str | None:
+    if not isinstance(body, dict):
+        return None
+    nested = body.get("error")
+    for source in (nested, body) if isinstance(nested, dict) else (body,):
+        value = source.get(key)
+        if isinstance(value, str) and value:
+            return value
+    return None
+
+
 def _server_message(body: Any) -> str | None:
     if not isinstance(body, dict):
         return None
     nested = body.get("error")
-    for source in (nested, body) if isinstance(nested, dict) else (body,):
-        message = source.get("message")
-        if isinstance(message, str) and message:
-            return message
+    for value in (
+        body.get("message"),
+        nested.get("message") if isinstance(nested, dict) else nested,
+    ):
+        if isinstance(value, str) and value:
+            return value
     return None
 
 
-def _server_action(body: Any) -> str | None:
+def _body_code(body: Any) -> str | None:
     if not isinstance(body, dict):
         return None
-    nested = body.get("error")
-    for source in (nested, body) if isinstance(nested, dict) else (body,):
-        action = source.get("action")
-        if isinstance(action, str) and action:
-            return action
+    for key in ("error_code", "code"):
+        value = body.get(key)
+        if isinstance(value, str) and value:
+            return value
     return None
 
 
-def _server_docs_url(body: Any) -> str | None:
-    if not isinstance(body, dict):
-        return None
-    nested = body.get("error")
-    for source in (nested, body) if isinstance(nested, dict) else (body,):
-        url = source.get("docs_url")
-        if isinstance(url, str) and url:
-            return url
-    return None
+def _sandbox_error_body(error: SandboxError) -> Any:
+    if error._response is not None:
+        return _decode_error_content(error._response.content)
+    return error.to_dict()
 
 
 def _request_blocked_message(server_message: str | None, action: str | None) -> str:
@@ -452,7 +463,9 @@ def _explain_create_error(error: client_errors.UnexpectedStatus) -> None:
         )
     elif error.status_code == 403 and error.code == REQUEST_BLOCKED_CODE:
         error.retryable = False
-        message = _request_blocked_message(_server_message(error.body), _server_action(error.body))
+        message = _request_blocked_message(
+            _server_message(error.body), _server_field(error.body, "action")
+        )
     elif error.status_code == 403 and _is_edge_block_page(error.content):
         error.code = REQUEST_BLOCKED_CODE
         error.retryable = False
@@ -465,13 +478,14 @@ def _explain_create_error(error: client_errors.UnexpectedStatus) -> None:
         explained = _limit_explanation(error.status_code, error.code, server, wait)
         if explained is None:
             # No advice of the SDK's own: name the code and pass on the API's action.
-            action, docs_url = _server_action(error.body), _server_docs_url(error.body)
-            has_code = isinstance(error.code, str) and bool(error.code)
-            if not (server or has_code or action):
-                return
-            message = _with_status_and_code(
-                server or "", error.status_code, error.code, action, docs_url
+            action, docs_url = (
+                _server_field(error.body, "action"),
+                _server_field(error.body, "docs_url"),
             )
+            code = _body_code(error.body)
+            if not (server or code or action):
+                return
+            message = _with_status_and_code(server or "", error.status_code, code, action, docs_url)
             error.message = message
             error.args = (message,)
             return
@@ -505,7 +519,7 @@ def _create_error(
     code = _registered_code(error) or None
     if status_code == 403 and code == REQUEST_BLOCKED_CODE:
         body = error.to_dict()
-        message = _request_blocked_message(_server_message(body), _server_action(body))
+        message = _request_blocked_message(_server_message(body), _server_field(body, "action"))
     else:
         message = _create_error_message(error, sandbox_name, attempts)
     api_error = SandboxAPIError(message, status_code=status_code, code=code, error=error)

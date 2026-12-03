@@ -31,13 +31,13 @@ def _parse_response(*, client: Client, response: httpx.Response) -> Any | Error 
         return response_204
 
     if response.status_code == 404:
-        response_404 = Error.from_dict(errors.error_json(response))
+        response_404 = errors.parse_error(response, Error.from_dict)
 
         errors.retain_response(response_404, response)
         return response_404
 
     if response.status_code == 500:
-        response_500 = Error.from_dict(errors.error_json(response))
+        response_500 = errors.parse_error(response, Error.from_dict)
 
         errors.retain_response(response_500, response)
         return response_500

@@ -397,13 +397,17 @@ def test_modeled_creation_and_sandbox_error_values_are_unchanged():
     assert result2.to_dict() == {"error": "missing"}
 
 
-def test_generated_schema_mismatch_behavior_is_unchanged():
-    # Intercepting this parse failure would introduce a different error policy.
-    with pytest.raises(KeyError):
+def test_generated_schema_mismatch_raises_the_typed_status_error():
+    with pytest.raises(errors.UnexpectedStatus) as excinfo:
         create_sandbox._parse_response(
             client=Client(base_url="https://api.test"),
             response=httpx.Response(401, json=PLATFORM),
         )
+
+    assert excinfo.value.status_code == 401
+    assert excinfo.value.body == PLATFORM
+    assert excinfo.value.code == "WORKLOAD_UNAVAILABLE"
+    assert excinfo.value.retryable is True
 
 
 @pytest.mark.parametrize("sync", [True, False])

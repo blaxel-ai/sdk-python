@@ -129,3 +129,75 @@ async def test_body_with_a_code_that_is_not_text_still_raises_a_typed_error(
     assert str(excinfo.value) == f"m (HTTP {status})"
     assert excinfo.value.body == body
     assert excinfo.value.status_code == status
+
+
+@pytest.mark.parametrize("sync", [False, True])
+async def test_older_body_without_message_gives_its_error_text_and_status(monkeypatch, sync):
+    _mock_create(monkeypatch, 404, {"code": 404, "error": "Workspace not found"})
+
+    with pytest.raises(client_errors.UnexpectedStatus) as excinfo:
+        await _create(sync)
+
+    assert str(excinfo.value) == "Workspace not found (HTTP 404)"
+    assert excinfo.value.message == "Workspace not found (HTTP 404)"
+    assert excinfo.value.status_code == 404
+
+
+@pytest.mark.parametrize("sync", [False, True])
+@pytest.mark.parametrize("status", [400, 401, 403, 409, 500])
+async def test_older_body_on_a_modeled_status_raises_a_typed_error_with_its_text(
+    monkeypatch, sync, status
+):
+    _mock_create(monkeypatch, status, {"code": status, "error": "Workspace not found"})
+
+    with pytest.raises(client_errors.UnexpectedStatus) as excinfo:
+        await _create(sync)
+
+    assert excinfo.value.status_code == status
+    assert str(excinfo.value).startswith(f"Workspace not found (HTTP {status})")
+
+
+@pytest.mark.parametrize(
+    "body, expected",
+    [
+        ({"code": 404, "message": "top", "error": {"message": "nested"}}, "top (HTTP 404)"),
+        ({"code": 404, "error": {"message": "nested"}}, "nested (HTTP 404)"),
+        ({"code": 404, "message": "", "error": "legacy"}, "legacy (HTTP 404)"),
+    ],
+)
+async def test_message_comes_from_message_then_the_error_envelope_then_the_error_text(
+    monkeypatch, body, expected
+):
+    _mock_create(monkeypatch, 404, body)
+
+    with pytest.raises(client_errors.UnexpectedStatus) as excinfo:
+        await SandboxInstance.create(CONFIG)
+
+    assert str(excinfo.value) == expected
+
+
+async def test_modeled_body_with_a_null_message_uses_its_error_text_not_a_repr(monkeypatch):
+    _mock_create(
+        monkeypatch,
+        409,
+        {"code": "SANDBOX_ALREADY_EXISTS", "message": None, "error": "Sandbox agent-errors exists"},
+    )
+
+    with pytest.raises(SandboxAPIError) as excinfo:
+        await SandboxInstance.create(CONFIG)
+
+    assert str(excinfo.value) == "Sandbox agent-errors exists (HTTP 409 SANDBOX_ALREADY_EXISTS)"
+
+
+@pytest.mark.parametrize("sync", [False, True])
+async def test_error_envelope_message_is_used_and_its_code_stays_out_of_the_suffix(
+    monkeypatch, sync
+):
+    _mock_create(
+        monkeypatch, 409, {"error": {"code": "CONFLICT", "message": "Sandbox name is taken"}}
+    )
+
+    with pytest.raises(client_errors.ConflictError) as excinfo:
+        await _create(sync)
+
+    assert str(excinfo.value) == "Sandbox name is taken (HTTP 409)"

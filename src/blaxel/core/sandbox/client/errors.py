@@ -5,7 +5,7 @@ import re
 from datetime import timezone
 from email.utils import format_datetime, parsedate_to_datetime
 from http import HTTPStatus
-from typing import Any, Mapping
+from typing import Any, Callable, Mapping, TypeVar
 
 import httpx
 
@@ -13,6 +13,7 @@ from blaxel.core.errors import BlaxelError, _decode_error_body, _response_snapsh
 
 _MAX_JSON_INSPECTION_BYTES = 64 * 1024
 _STABLE_CODE_PATTERN = re.compile(r"^[A-Z][A-Z0-9_]{1,127}$")
+_ParsedError = TypeVar("_ParsedError")
 
 
 def _json_body(content: bytes) -> dict[str, Any] | None:
@@ -132,6 +133,16 @@ def error_json(response: httpx.Response) -> Any:
         except (UnicodeDecodeError, ValueError):
             pass
     raise from_response(response.status_code, response.content, response.headers, response=response)
+
+
+def parse_error(response: httpx.Response, from_dict: Callable[[Any], _ParsedError]) -> _ParsedError:
+    body = error_json(response)
+    try:
+        return from_dict(body)
+    except (KeyError, TypeError, ValueError, AttributeError):
+        raise from_response(
+            response.status_code, response.content, response.headers, response=response
+        ) from None
 
 
 class UnexpectedStatus(BlaxelError):

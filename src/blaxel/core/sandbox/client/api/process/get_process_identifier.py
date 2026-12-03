@@ -33,7 +33,7 @@ def _parse_response(
         return response_200
 
     if response.status_code == 404:
-        response_404 = ErrorResponse.from_dict(errors.error_json(response))
+        response_404 = errors.parse_error(response, ErrorResponse.from_dict)
 
         errors.retain_response(response_404, response)
         return response_404
