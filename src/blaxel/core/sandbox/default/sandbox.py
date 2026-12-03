@@ -51,6 +51,7 @@ from ...common.settings import settings
 from ...errors import (
     REQUEST_BLOCKED_CODE,
     _APIError,
+    _body_code,
     _is_edge_block,
     _retry_after,
     _retry_after_seconds,
@@ -358,16 +359,6 @@ def _server_message(body: Any) -> str | None:
     return None
 
 
-def _body_code(body: Any) -> str | None:
-    if not isinstance(body, dict):
-        return None
-    for key in ("error_code", "code"):
-        value = body.get(key)
-        if isinstance(value, str) and value:
-            return value
-    return None
-
-
 def _is_api_error_body(body: Any) -> bool:
     return isinstance(body, dict) and any(key != "documentation" for key in body)
 
@@ -531,7 +522,7 @@ def _create_error(
     api_error = SandboxAPIError(
         message or _with_status_and_code("Sandbox creation failed", status_code, _body_code(body)),
         status_code=status_code,
-        code=code or _registered_code(error) or None,
+        code=code or _body_code(body) or _registered_code(error) or None,
         error=error,
     )
     if retryable is not None:
@@ -622,19 +613,7 @@ def _api_error(response: Error) -> SandboxAPIError:
     message = response.message if response.message is not UNSET else None
     if not isinstance(message, str) or not message:
         message = nested.get("message") if isinstance(nested.get("message"), str) else legacy
-    code = next(
-        (
-            value
-            for value in (
-                response.additional_properties.get("error_code"),
-                response.code,
-                nested.get("code"),
-                legacy,
-            )
-            if isinstance(value, str) and value
-        ),
-        None,
-    )
+    code = _body_code(response.to_dict()) or legacy or None
     return SandboxAPIError(message, status_code=status_code, code=code, error=response)
 
 
