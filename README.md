@@ -486,8 +486,11 @@ Some features are enabled per workspace, such as snapshots and forks. Calling on
 from blaxel.core import BlaxelError, is_feature_not_enabled_error
 from blaxel.core.client.api.workspaces.get_workspace_features import asyncio as get_workspace_features
 from blaxel.core.client.client import client
+from blaxel.core.client.models import GetWorkspaceFeaturesResponse200
 
 features = await get_workspace_features(client=client)
+if not isinstance(features, GetWorkspaceFeaturesResponse200):
+    raise RuntimeError(f"could not read the workspace features: {features}")
 if (features.to_dict().get("features") or {}).get("fork"):
     await sandbox.snapshots.create()
 

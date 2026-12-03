@@ -16,6 +16,7 @@ from blaxel.core.client.api.workspaces.get_workspace_features import (
     asyncio as get_workspace_features,
 )
 from blaxel.core.client.client import client
+from blaxel.core.client.models import GetWorkspaceFeaturesResponse200
 from tests.helpers import default_image, default_labels, default_region, unique_name
 
 
@@ -99,6 +100,7 @@ class TestTypedErrors:
 
     async def test_feature_not_enabled(self):
         features = await get_workspace_features(client=client)
+        assert isinstance(features, GetWorkspaceFeaturesResponse200), features
         if (features.to_dict().get("features") or {}).get("fork"):
             pytest.skip("the workspace has the fork feature")
         with pytest.raises(BlaxelError) as caught:
