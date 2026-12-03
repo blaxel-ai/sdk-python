@@ -208,34 +208,36 @@ def _body_sources(body: Any) -> tuple[dict[str, Any], ...]:
     )
 
 
+def _body_code(body: Any, *, numeric: bool = False) -> BlaxelErrorCodeValue | None:
+    if not isinstance(body, dict):
+        return None
+    # The registered string code comes first: v0 bodies keep the HTTP status
+    # in ``code`` and send it as ``error_code``; v1 bodies keep their generic
+    # name in ``code`` and send it as ``details.error_code``.
+    for source in _body_sources(body):
+        candidate = source.get("error_code")
+        if isinstance(candidate, str) and candidate:
+            return candidate
+    # Otherwise the top-level code wins, just as it does in the TypeScript SDK.
+    for source in (body, body.get("error")):
+        if not isinstance(source, dict):
+            continue
+        candidate = source.get("code")
+        if (isinstance(candidate, str) and candidate) or (
+            numeric and isinstance(candidate, int) and not isinstance(candidate, bool)
+        ):
+            return candidate
+    return None
+
+
 def _body_metadata(body: Any) -> tuple[BlaxelErrorCodeValue | None, bool | None]:
-    code = None
     retryable = None
     if isinstance(body, dict):
-        nested = body.get("error")
-        # The registered string code comes first: v0 bodies keep the HTTP status
-        # in ``code`` and send it as ``error_code``; v1 bodies keep their generic
-        # name in ``code`` and send it as ``details.error_code``.
-        for source in _body_sources(body):
-            candidate = source.get("error_code")
-            if isinstance(candidate, str) and candidate:
-                code = candidate
-                break
-        # Otherwise the top-level code wins, just as it does in the TypeScript SDK.
-        for source in (body, nested):
-            if not isinstance(source, dict):
-                continue
-            candidate = source.get("code")
-            if code is None and (
-                (isinstance(candidate, str) and candidate)
-                or (isinstance(candidate, int) and not isinstance(candidate, bool))
-            ):
-                code = candidate
-        for source in (nested, body, body.get("details")):
+        for source in (body.get("error"), body, body.get("details")):
             if isinstance(source, dict) and isinstance(source.get("retryable"), bool):
                 retryable = source["retryable"]
                 break
-    return code, retryable
+    return _body_code(body, numeric=True), retryable
 
 
 def _body_text(body: Any, field: str) -> str | None:

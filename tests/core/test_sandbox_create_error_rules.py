@@ -191,9 +191,7 @@ async def test_modeled_body_with_a_null_message_uses_its_error_text_not_a_repr(m
 
 
 @pytest.mark.parametrize("sync", [False, True])
-async def test_error_envelope_message_is_used_and_its_code_stays_out_of_the_suffix(
-    monkeypatch, sync
-):
+async def test_error_envelope_gives_the_message_and_the_code(monkeypatch, sync):
     _mock_create(
         monkeypatch, 409, {"error": {"code": "CONFLICT", "message": "Sandbox name is taken"}}
     )
@@ -201,7 +199,7 @@ async def test_error_envelope_message_is_used_and_its_code_stays_out_of_the_suff
     with pytest.raises(client_errors.ConflictError) as excinfo:
         await _create(sync)
 
-    assert str(excinfo.value) == "Sandbox name is taken (HTTP 409)"
+    assert str(excinfo.value) == "Sandbox name is taken (HTTP 409 CONFLICT)"
 
 
 @pytest.mark.parametrize("sync", [False, True])
@@ -466,3 +464,75 @@ async def test_create_retries_stay_inside_the_create_timeout(monkeypatch, sync):
     assert len(calls) == 2
     assert excinfo.value.status_code == 503
     assert "AUTHENTICATION_UNAVAILABLE" in str(excinfo.value)
+
+
+@pytest.mark.parametrize("sync", [False, True])
+@pytest.mark.parametrize(
+    "body",
+    [
+        {
+            "error": {
+                "code": "AUTHENTICATION_UNAVAILABLE",
+                "message": "Unable to verify credentials, please retry",
+            }
+        },
+        {
+            "code": "UNAVAILABLE",
+            "message": "Unable to verify credentials, please retry",
+            "details": {"error_code": "AUTHENTICATION_UNAVAILABLE"},
+        },
+    ],
+)
+async def test_auth_unavailable_in_the_envelope_or_details_is_retried(
+    monkeypatch, sleeps, sync, body
+):
+    calls = _mock_create(monkeypatch, 503, body)
+
+    with pytest.raises(client_errors.UnexpectedStatus) as excinfo:
+        await _create(sync)
+
+    assert len(calls) == 3
+    assert excinfo.value.retryable is True
+    assert str(excinfo.value).startswith(
+        "Unable to verify credentials, please retry (HTTP 503 AUTHENTICATION_UNAVAILABLE: "
+    )
+
+
+@pytest.mark.parametrize("sync", [False, True])
+@pytest.mark.parametrize("message", [None, "You do not have access to this workspace"])
+async def test_v1_unauthorized_with_a_registered_access_denied_code_is_not_retried(
+    monkeypatch, sleeps, sync, message
+):
+    body = {"code": "UNAUTHORIZED", "details": {"error_code": "WORKSPACE_ACCESS_DENIED"}}
+    if message:
+        body["message"] = message
+    calls = _mock_create(monkeypatch, 403, body)
+
+    with pytest.raises((SandboxAPIError, client_errors.UnexpectedStatus)) as excinfo:
+        await _create(sync)
+
+    assert len(calls) == 1
+    assert excinfo.value.code == "WORKSPACE_ACCESS_DENIED"
+    assert "attempts" not in str(excinfo.value)
+    assert "HTTP 403 WORKSPACE_ACCESS_DENIED" in str(excinfo.value)
+
+
+@pytest.mark.parametrize("sync", [False, True])
+async def test_envelope_only_rate_limit_names_its_code_and_follows_its_retryable(monkeypatch, sync):
+    body = {
+        "error": {
+            "code": "WORKSPACE_RATE_LIMIT_EXCEEDED",
+            "message": "Too many sandbox creations",
+            "retryable": False,
+        }
+    }
+    _mock_create(monkeypatch, 429, body)
+
+    with pytest.raises(client_errors.RateLimitError) as excinfo:
+        await _create(sync)
+
+    assert excinfo.value.retryable is False
+    assert str(excinfo.value) == (
+        "Too many sandbox creations (HTTP 429 WORKSPACE_RATE_LIMIT_EXCEEDED: too many creations"
+        " in flight in this workspace; the server says not to retry)"
+    )
