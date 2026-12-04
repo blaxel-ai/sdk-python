@@ -63,8 +63,8 @@ class ListImagesResponse200:
             return None
         d = {"data": _data, "meta": _meta}
         data = []
-        _data = d.pop("data")
-        for data_item_data in _data:
+        _data = d.pop("data", UNSET)
+        for data_item_data in _data or []:
             data_item = ImageSummary.from_dict(data_item_data)
 
             data.append(data_item)

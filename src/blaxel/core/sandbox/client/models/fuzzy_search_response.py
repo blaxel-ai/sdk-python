@@ -6,6 +6,8 @@ from typing import TYPE_CHECKING, Any, TypeVar
 from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 
+from ..types import UNSET
+
 if TYPE_CHECKING:
     from ..models.fuzzy_search_match import FuzzySearchMatch
 
@@ -55,13 +57,13 @@ class FuzzySearchResponse:
             return None
         d = dict(src_dict)
         matches = []
-        _matches = d.pop("matches")
-        for matches_item_data in _matches:
+        _matches = d.pop("matches", UNSET)
+        for matches_item_data in _matches or []:
             matches_item = FuzzySearchMatch.from_dict(matches_item_data)
 
             matches.append(matches_item)
 
-        total = d.pop("total")
+        total = d.pop("total", UNSET)
 
         fuzzy_search_response = cls(
             matches=matches,

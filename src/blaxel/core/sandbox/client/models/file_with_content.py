@@ -6,6 +6,8 @@ from typing import Any, TypeVar
 from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 
+from ..types import UNSET
+
 T = TypeVar("T", bound="FileWithContent")
 
 
@@ -72,21 +74,21 @@ class FileWithContent:
         if not src_dict:
             return None
         d = dict(src_dict)
-        content = d.pop("content")
+        content = d.pop("content", UNSET)
 
-        group = d.pop("group")
+        group = d.pop("group", UNSET)
 
-        last_modified = d.pop("lastModified") if "lastModified" in d else d.pop("last_modified")
+        last_modified = d.pop("lastModified", d.pop("last_modified", UNSET))
 
-        name = d.pop("name")
+        name = d.pop("name", UNSET)
 
-        owner = d.pop("owner")
+        owner = d.pop("owner", UNSET)
 
-        path = d.pop("path")
+        path = d.pop("path", UNSET)
 
-        permissions = d.pop("permissions")
+        permissions = d.pop("permissions", UNSET)
 
-        size = d.pop("size")
+        size = d.pop("size", UNSET)
 
         file_with_content = cls(
             content=content,

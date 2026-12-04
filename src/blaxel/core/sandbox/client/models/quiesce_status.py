@@ -101,7 +101,12 @@ class QuiesceStatus:
         if not src_dict:
             return None
         d = dict(src_dict)
-        state = ArchiveQuiesceState(d.pop("state"))
+        _state = d.pop("state", UNSET)
+        state: ArchiveQuiesceState | Unset
+        if isinstance(_state, Unset) or _state == "":
+            state = UNSET
+        else:
+            state = ArchiveQuiesceState(_state)
 
         _export = d.pop("export", UNSET)
         export: ExportProgress | Unset

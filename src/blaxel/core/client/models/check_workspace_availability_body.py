@@ -6,6 +6,8 @@ from typing import Any, TypeVar
 from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 
+from ..types import UNSET
+
 T = TypeVar("T", bound="CheckWorkspaceAvailabilityBody")
 
 
@@ -37,7 +39,7 @@ class CheckWorkspaceAvailabilityBody:
         if not src_dict:
             return None
         d = dict(src_dict)
-        name = d.pop("name")
+        name = d.pop("name", UNSET)
 
         check_workspace_availability_body = cls(
             name=name,

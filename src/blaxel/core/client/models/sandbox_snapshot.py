@@ -104,15 +104,15 @@ class SandboxSnapshot:
         if not src_dict:
             return None
         d = dict(src_dict)
-        created_at = d.pop("createdAt") if "createdAt" in d else d.pop("created_at")
+        created_at = d.pop("createdAt", d.pop("created_at", UNSET))
 
-        id = d.pop("id")
+        id = d.pop("id", UNSET)
 
-        name = d.pop("name")
+        name = d.pop("name", UNSET)
 
-        status = d.pop("status")
+        status = d.pop("status", UNSET)
 
-        workspace = d.pop("workspace")
+        workspace = d.pop("workspace", UNSET)
 
         created_by = d.pop("createdBy", d.pop("created_by", UNSET))
 

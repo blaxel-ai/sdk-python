@@ -88,7 +88,7 @@ class PreviewMetadata:
         if not src_dict:
             return None
         d = dict(src_dict)
-        name = d.pop("name")
+        name = d.pop("name", UNSET)
 
         created_at = d.pop("createdAt", d.pop("created_at", UNSET))
 
