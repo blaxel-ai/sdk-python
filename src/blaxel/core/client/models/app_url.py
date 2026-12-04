@@ -50,7 +50,7 @@ class AppUrl:
         if not src_dict:
             return None
         d = dict(src_dict)
-        domain = d.pop("domain")
+        domain = d.pop("domain", UNSET)
 
         subdomain = d.pop("subdomain", UNSET)
 

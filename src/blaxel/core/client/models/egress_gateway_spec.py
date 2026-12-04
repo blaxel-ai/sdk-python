@@ -6,6 +6,8 @@ from typing import Any, TypeVar
 from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 
+from ..types import UNSET
+
 T = TypeVar("T", bound="EgressGatewaySpec")
 
 
@@ -38,7 +40,7 @@ class EgressGatewaySpec:
         if not src_dict:
             return None
         d = dict(src_dict)
-        region = d.pop("region")
+        region = d.pop("region", UNSET)
 
         egress_gateway_spec = cls(
             region=region,

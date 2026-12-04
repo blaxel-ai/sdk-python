@@ -48,9 +48,7 @@ class EgressIPSpec:
         if not src_dict:
             return None
         d = dict(src_dict)
-        ip_family = EgressIPSpecIpFamily(
-            d.pop("ipFamily") if "ipFamily" in d else d.pop("ip_family")
-        )
+        ip_family = EgressIPSpecIpFamily(d.pop("ipFamily", d.pop("ip_family", UNSET)))
 
         public_ip = d.pop("publicIp", d.pop("public_ip", UNSET))
 

@@ -51,9 +51,9 @@ class CustomDomainShareTarget:
         if not src_dict:
             return None
         d = dict(src_dict)
-        status = d.pop("status")
+        status = d.pop("status", UNSET)
 
-        workspace = d.pop("workspace")
+        workspace = d.pop("workspace", UNSET)
 
         workspace_display_name = d.pop(
             "workspaceDisplayName", d.pop("workspace_display_name", UNSET)

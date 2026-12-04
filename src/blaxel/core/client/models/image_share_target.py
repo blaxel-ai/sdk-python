@@ -68,11 +68,11 @@ class ImageShareTarget:
         if not src_dict:
             return None
         d = dict(src_dict)
-        account_id = d.pop("accountId") if "accountId" in d else d.pop("account_id")
+        account_id = d.pop("accountId", d.pop("account_id", UNSET))
 
-        status = d.pop("status")
+        status = d.pop("status", UNSET)
 
-        workspace = d.pop("workspace")
+        workspace = d.pop("workspace", UNSET)
 
         account_owner_email = d.pop("accountOwnerEmail", d.pop("account_owner_email", UNSET))
 

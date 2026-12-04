@@ -6,6 +6,8 @@ from typing import TYPE_CHECKING, Any, TypeVar
 from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 
+from ..types import UNSET
+
 if TYPE_CHECKING:
     from ..models.content_search_match import ContentSearchMatch
 
@@ -60,15 +62,15 @@ class ContentSearchResponse:
             return None
         d = dict(src_dict)
         matches = []
-        _matches = d.pop("matches")
-        for matches_item_data in _matches:
+        _matches = d.pop("matches", UNSET)
+        for matches_item_data in _matches or []:
             matches_item = ContentSearchMatch.from_dict(matches_item_data)
 
             matches.append(matches_item)
 
-        query = d.pop("query")
+        query = d.pop("query", UNSET)
 
-        total = d.pop("total")
+        total = d.pop("total", UNSET)
 
         content_search_response = cls(
             matches=matches,

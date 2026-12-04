@@ -45,7 +45,7 @@ class SuccessResponse:
         if not src_dict:
             return None
         d = dict(src_dict)
-        message = d.pop("message")
+        message = d.pop("message", UNSET)
 
         path = d.pop("path", UNSET)
 
