@@ -12,6 +12,7 @@ from typing import Dict, Generator
 
 from httpx import Request, Response, post
 
+from ..common.server_warnings import report_response_warnings
 from .types import BlaxelAuth, CredentialsType
 
 
@@ -172,6 +173,7 @@ class DeviceMode(BlaxelAuth):
                 json=refresh_data,
                 headers={"Content-Type": "application/json"},
             )
+            report_response_warnings(response)
             response.raise_for_status()
             finalize_response = DeviceLoginFinalizeResponse(**response.json())
 

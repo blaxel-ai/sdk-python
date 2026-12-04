@@ -8,6 +8,8 @@ import logging
 
 import httpx
 
+from ..common.server_warnings import report_response_warnings, report_response_warnings_async
+
 logger = logging.getLogger(__name__)
 
 DOCUMENTATION_URL = "For more information on authentication, visit: https://docs.blaxel.ai/sdk-reference/introduction#how-authentication-works"
@@ -90,9 +92,11 @@ async def authentication_error_interceptor_async(
 
 
 response_interceptors_sync = [
+    report_response_warnings,
     authentication_error_interceptor_sync,
 ]
 
 response_interceptors_async = [
+    report_response_warnings_async,
     authentication_error_interceptor_async,
 ]
