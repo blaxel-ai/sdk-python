@@ -49,6 +49,11 @@ _original_asyncio_call_exception_handler = None
 # A workspace name, reported as the Sentry user id.
 _SAFE_WORKSPACE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 
+# The module name embedded in a ``ModuleNotFoundError`` message, used as a
+# fallback when the exception carries no ``name`` attribute (re-raised or
+# manually constructed import errors drop it).
+_NO_MODULE_NAMED = re.compile(r"No module named ['\"]([^'\"]+)['\"]")
+
 # Exceptions that are part of normal control flow and should not be captured
 _IGNORED_EXCEPTIONS = (
     StopIteration,  # Iterator exhaustion
@@ -349,6 +354,22 @@ def _has_optional_integration_frame(exc_value) -> bool:
     return False
 
 
+def _missing_module_name(exc_value: BaseException) -> str:
+    """Return the name of the module an import error could not resolve.
+
+    Native import failures populate ``ImportError.name``, but re-raised or
+    manually constructed errors (and some lazy-import shims) leave it unset while
+    still carrying the canonical ``No module named '<module>'`` message. Falling
+    back to the message keeps optional-dependency classification working for
+    those, so e.g. a missing ``llama_index`` is still recognized as optional.
+    """
+    name = getattr(exc_value, "name", None)
+    if name:
+        return name
+    match = _NO_MODULE_NAMED.search(str(exc_value))
+    return match.group(1) if match else ""
+
+
 def _is_optional_integration_entrypoint_missing(missing: str) -> bool:
     """Check whether the missing module is a public optional integration entrypoint."""
     if missing in _OPTIONAL_INTEGRATION_PACKAGES:
@@ -381,7 +402,10 @@ def _is_optional_dependency_error(exc_type, exc_value, seen: set[int] | None = N
 
     # Name of the module that could not be imported, when available
     # (e.g. "blaxel.openai.model", "agents", "opentelemetry.exporter.otlp").
-    missing = getattr(exc_value, "name", None) or ""
+    # Falls back to the message so a re-raised import error with no ``name`` --
+    # e.g. ModuleNotFoundError("No module named 'llama_index'") -- is still
+    # classified instead of leaking to Sentry as an SDK bug.
+    missing = _missing_module_name(exc_value)
 
     # 1) A public optional integration entrypoint itself is unavailable -- e.g.
     #    a stripped/partial install missing ``blaxel/openai/model.py``,
