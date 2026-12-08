@@ -18,6 +18,7 @@ from urllib.parse import urlparse
 
 import httpx
 
+from ..errors import BlaxelError
 from .settings import settings
 
 try:
@@ -415,11 +416,30 @@ def _is_optional_dependency_error(exc_type, exc_value, seen: set[int] | None = N
     return False
 
 
+def _is_server_response_error(exc_value: BaseException) -> bool:
+    """Check whether the exception is a typed Blaxel API error, not an SDK defect.
+
+    ``BlaxelError`` and its subclasses -- ``UnexpectedStatus`` and the other HTTP
+    status errors (``APIStatusError``/``ConflictError``/``RateLimitError``), the
+    resource ``*APIError`` wrappers, and the legacy ``ResponseError`` -- are raised
+    deliberately to hand the caller a server response (an authorization failure, a
+    404, a 409 conflict, a rate limit, an undocumented status, ...) or an expected
+    operational condition. An uncaught one means the caller did not handle a server
+    response; that is an application concern, not a defect in the installed SDK.
+    Reporting it floods the SDK's error tracker with app-level noise (e.g. HTTP
+    403). Genuine SDK bugs still raise ``TypeError``/``KeyError``/``AttributeError``
+    and keep being reported, so this cannot hide a real defect.
+    """
+    return isinstance(exc_value, BlaxelError)
+
+
 def _should_capture_unhandled_exception(exc_type, exc_value) -> bool:
     """Return whether an unhandled exception represents an SDK failure."""
     if not exc_type or exc_value is None or not _is_from_sdk(exc_value):
         return False
     if issubclass(exc_type, _IGNORED_EXCEPTIONS):
+        return False
+    if _is_server_response_error(exc_value):
         return False
     return not _is_optional_dependency_error(exc_type, exc_value)
 
