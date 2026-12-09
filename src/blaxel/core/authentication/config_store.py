@@ -25,9 +25,15 @@ logger = getLogger(__name__)
 LOCK_TIMEOUT_SECONDS = 10.0
 LOCK_STALE_SECONDS = 30.0
 LOCK_POLL_SECONDS = 0.05
+READ_ATTEMPTS = 11
+READ_RETRY_SECONDS = 0.05
 
 _TOKEN_KEYS = ("access_token", "refresh_token", "expires_in")
 _PLAIN_SCALAR = re.compile(r"^[A-Za-z0-9._~+/=-]+$")
+
+
+class ConfigUnreadableError(Exception):
+    """The config file exists but stayed empty or unparsable (a writer may be mid-write)."""
 
 
 def default_config_path() -> Path:
@@ -87,11 +93,12 @@ def config_lock(
                 pass
 
 
-def _load(config_path: Path) -> Dict[str, Any] | None:
+def _parse(text: str | None) -> Dict[str, Any] | None:
+    if not text or not text.strip():
+        return None
     try:
-        with open(config_path, encoding="utf-8") as f:
-            data = yaml.safe_load(f)
-    except (OSError, yaml.YAMLError):
+        data = yaml.safe_load(text)
+    except yaml.YAMLError:
         return None
     return data if isinstance(data, dict) else None
 
@@ -104,15 +111,28 @@ def _find_workspace(config: Dict[str, Any], workspace: str) -> Dict[str, Any] | 
 
 
 def read_workspace_credentials(config_path: Path, workspace: str) -> Dict[str, Any] | None:
-    """Return the ``credentials`` mapping stored for ``workspace``, or None."""
-    config = _load(config_path)
-    if config is None:
-        return None
-    ws = _find_workspace(config, workspace)
-    if ws is None:
-        return None
-    creds = ws.get("credentials")
-    return creds if isinstance(creds, dict) else None
+    """Return the ``credentials`` mapping stored for ``workspace``, or None if the file
+    or workspace is absent.
+
+    Older CLIs write the file in place, so an empty or unparsable file is read again for
+    about half a second; if it stays that way, ConfigUnreadableError is raised, because
+    redeeming the token held in memory instead could reuse one already rotated.
+    """
+    for attempt in range(READ_ATTEMPTS):
+        try:
+            text = config_path.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            return None
+        except OSError:
+            text = None
+        config = _parse(text)
+        if config is not None:
+            ws = _find_workspace(config, workspace)
+            creds = ws.get("credentials") if ws else None
+            return creds if isinstance(creds, dict) else None
+        if attempt < READ_ATTEMPTS - 1:
+            time.sleep(READ_RETRY_SECONDS)
+    raise ConfigUnreadableError(f"{config_path} is empty or cannot be parsed")
 
 
 def _yaml_scalar(value: Any) -> str:
@@ -194,15 +214,28 @@ def save_workspace_tokens(
     access_token: str,
     refresh_token: str,
     expires_in: int | None,
+    expected_refresh_token: str | None = None,
 ) -> bool:
-    """Atomically store new tokens for ``workspace``. Returns False if nothing was written."""
+    """Atomically store new tokens for ``workspace``. Returns False if nothing was written.
+
+    The write is skipped when the file's refresh token is no longer
+    ``expected_refresh_token`` (the one this client read before redeeming): another
+    login or refresh replaced it meanwhile, and overwriting it could save a spent token.
+    A symlinked config is updated through the link.
+    """
+    target = Path(os.path.realpath(config_path))
     try:
-        original = config_path.read_text(encoding="utf-8")
+        original = target.read_text(encoding="utf-8")
     except OSError as e:
         logger.warning("Cannot read %s to save refreshed tokens: %s", config_path, e)
         return False
-    before = _load(config_path)
-    if before is None or _find_workspace(before, workspace) is None:
+    before = _parse(original)
+    before_ws = _find_workspace(before, workspace) if before is not None else None
+    if before is None or before_ws is None:
+        return False
+    current = (before_ws.get("credentials") or {}).get("refresh_token")
+    if current != expected_refresh_token:
+        logger.info("Blaxel login changed in %s while refreshing; not saving", config_path)
         return False
 
     tokens = {
@@ -221,15 +254,13 @@ def save_workspace_tokens(
 
     tmp_name = None
     try:
-        fd, tmp_name = tempfile.mkstemp(
-            dir=config_path.parent, prefix=".config.yaml.", suffix=".tmp"
-        )
+        fd, tmp_name = tempfile.mkstemp(dir=target.parent, prefix=f".{target.name}.", suffix=".tmp")
         with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
             f.write(updated)
             f.flush()
             os.fsync(f.fileno())
         os.chmod(tmp_name, 0o600)
-        os.replace(tmp_name, config_path)
+        os.replace(tmp_name, target)
     except OSError as e:
         logger.warning("Cannot save refreshed tokens to %s: %s", config_path, e)
         if tmp_name is not None:

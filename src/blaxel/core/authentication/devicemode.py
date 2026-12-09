@@ -15,12 +15,16 @@ from typing import AsyncGenerator, Dict, Generator
 
 from httpx import Request, Response, post
 
-from .config_store import config_lock, read_workspace_credentials, save_workspace_tokens
+from .config_store import (
+    ConfigUnreadableError,
+    config_lock,
+    read_workspace_credentials,
+    save_workspace_tokens,
+)
 from .types import BlaxelAuth, CredentialsError, CredentialsType
 
 logger = getLogger(__name__)
 
-_REFRESH_MARGIN = timedelta(minutes=10)
 _path_locks: Dict[str, threading.Lock] = {}
 _path_locks_guard = threading.Lock()
 
@@ -32,22 +36,33 @@ def _thread_lock_for(config_path: Path) -> threading.Lock:
         return _path_locks.setdefault(key, threading.Lock())
 
 
-def _token_expiry(access_token: str | None) -> datetime:
-    """Return the ``exp`` claim of a JWT access token. Raises ValueError if unreadable."""
+def _token_lifetime(access_token: str | None) -> tuple[datetime, datetime]:
+    """Return ``(issued, expires)`` of a JWT access token. Raises ValueError if unreadable."""
     parts = (access_token or "").split(".")
     if len(parts) != 3:
         raise ValueError("Invalid JWT token format")
     try:
         claims_bytes = base64.urlsafe_b64decode(parts[1] + "=" * (-len(parts[1]) % 4))
         claims = json.loads(claims_bytes)
-        return datetime.fromtimestamp(claims["exp"])
+        expires = datetime.fromtimestamp(claims["exp"])
     except Exception as e:
         raise ValueError(f"Failed to decode/parse JWT claims: {str(e)}") from e
+    iat = claims.get("iat")
+    issued = datetime.fromtimestamp(iat) if iat else expires - timedelta(hours=1)
+    return issued, expires
+
+
+def _check_fresh(access_token: str | None) -> bool:
+    """True while more than a fifth of the lifetime (and a minute) is left, like the CLI.
+    Raises ValueError if the token is unreadable."""
+    issued, expires = _token_lifetime(access_token)
+    margin = max((expires - issued) / 5, timedelta(minutes=1))
+    return datetime.now() + margin < expires
 
 
 def _is_fresh(access_token: str | None) -> bool:
     try:
-        return datetime.now() + _REFRESH_MARGIN <= _token_expiry(access_token)
+        return _check_fresh(access_token)
     except ValueError:
         return False
 
@@ -134,6 +149,7 @@ class DeviceMode(BlaxelAuth):
         self.config_path = config_path
         # Refresh token the file held when last read or written; credentials start from it.
         self._file_refresh_token = credentials.refresh_token
+        self._rejected_refresh_token: str | None = None
         self._refresh_lock = (
             _thread_lock_for(config_path) if config_path is not None else threading.Lock()
         )
@@ -158,8 +174,8 @@ class DeviceMode(BlaxelAuth):
         }
 
     def _needs_refresh(self) -> bool:
-        """True if the access token expires in less than 10 minutes. Raises ValueError."""
-        return datetime.now() + _REFRESH_MARGIN > _token_expiry(self.credentials.access_token)
+        """True once less than a fifth of the token's lifetime is left. Raises ValueError."""
+        return not _check_fresh(self.credentials.access_token)
 
     def refresh_if_needed(self) -> Exception | None:
         """
@@ -253,14 +269,20 @@ class DeviceMode(BlaxelAuth):
                     return None  # another thread refreshed while we waited
                 return self._redeem_refresh_token()
             with config_lock(self.config_path):
-                if self._adopt_stored_credentials(self.config_path):
-                    return None
+                try:
+                    if self._adopt_stored_credentials(self.config_path):
+                        return None
+                except ConfigUnreadableError as e:
+                    return Exception(f"Not refreshing the Blaxel login: {e}")
                 return self._redeem_refresh_token()
 
     def _redeem_refresh_token(self) -> Exception | None:
         sent_refresh_token = self.credentials.refresh_token
         if not sent_refresh_token:
             return Exception("No refresh token to refresh")
+        if sent_refresh_token == self._rejected_refresh_token:
+            return _session_expired_error()
+        file_refresh_token = self._file_refresh_token
 
         refresh_data = {
             "grant_type": "refresh_token",
@@ -277,11 +299,9 @@ class DeviceMode(BlaxelAuth):
         except Exception as e:
             return Exception(f"Failed to refresh token: {str(e)}")
 
-        if response.status_code == 400 or _is_invalid_grant(response):
-            return CredentialsError(
-                "Your Blaxel session has expired or was revoked. "
-                "Run `bl login` to authenticate again."
-            )
+        if response.status_code in (400, 401) or _is_invalid_grant(response):
+            self._rejected_refresh_token = sent_refresh_token
+            return _session_expired_error()
         try:
             response.raise_for_status()
             body = response.json()
@@ -308,6 +328,7 @@ class DeviceMode(BlaxelAuth):
             finalize_response.access_token,
             new_refresh_token,
             finalize_response.expires_in,
+            expected_refresh_token=file_refresh_token,
         ):
             self._file_refresh_token = new_refresh_token
         return None
@@ -318,6 +339,12 @@ class DeviceMode(BlaxelAuth):
         if isinstance(err, CredentialsError):
             raise err
         return self.credentials.access_token
+
+
+def _session_expired_error() -> CredentialsError:
+    return CredentialsError(
+        "Your Blaxel session has expired or was revoked. Run `bl login` to authenticate again."
+    )
 
 
 def _is_invalid_grant(response: Response) -> bool:

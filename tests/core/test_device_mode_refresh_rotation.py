@@ -40,8 +40,9 @@ tracking: true
 """
 
 
-def _jwt(exp: int, n: int) -> str:
-    payload = base64.urlsafe_b64encode(json.dumps({"exp": exp, "n": n}).encode()).rstrip(b"=")
+def _jwt(exp: int, n: int, iat: int | None = None) -> str:
+    claims = {"exp": exp, "n": n} if iat is None else {"exp": exp, "iat": iat, "n": n}
+    payload = base64.urlsafe_b64encode(json.dumps(claims).encode()).rstrip(b"=")
     return f"eyJhbGciOiJub25lIn0.{payload.decode()}.sig"
 
 
@@ -53,6 +54,7 @@ class TokenServer:
         self.valid = set(valid_refresh_tokens)
         self.redeemed: list[str] = []
         self.issued_access: set[str] = set()
+        self.on_redeem = None
         self._count = 0
         self._lock = threading.Lock()
         server = self
@@ -99,7 +101,9 @@ class TokenServer:
                 new = f"rt-{self._count}"
                 self.valid.add(new)
                 resp["refresh_token"] = new
-            return 200, resp
+        if self.on_redeem:
+            self.on_redeem()
+        return 200, resp
 
     def close(self):
         self.httpd.shutdown()
@@ -325,3 +329,106 @@ def test_failed_config_write_keeps_using_the_rotated_token_from_memory(home, ser
     assert server.redeemed == ["rt-0", "rt-1"]
     assert client.credentials.refresh_token == "rt-2"
     assert _stored(home) == CONFIG
+
+
+def test_empty_config_is_not_redeemed_from_memory(home, server):
+    client = auth("prod", server.url)
+    (home / ".blaxel" / "config.yaml").write_text("")  # another writer mid-write
+
+    with pytest.raises(Exception, match="empty or cannot be parsed"):
+        client.get_headers()
+
+    assert server.redeemed == []
+
+
+def test_config_written_back_within_half_a_second_is_read_again(home, server):
+    client = auth("prod", server.url)
+    config = home / ".blaxel" / "config.yaml"
+    config.write_text("context:\n  workspace: my")  # torn: cut mid-write
+    threading.Timer(0.2, config.write_text, args=(CONFIG,)).start()
+
+    client.get_headers()
+
+    assert server.redeemed == ["rt-0"]
+    assert _stored_refresh_token(home) == "rt-1"
+
+
+def test_login_replaced_while_refreshing_is_not_overwritten(home, server):
+    config = home / ".blaxel" / "config.yaml"
+    fresh = _jwt(int(time.time()) + 3600, 99)
+    replaced = CONFIG.replace(EXPIRED_ACCESS_TOKEN, fresh).replace("rt-0", "rt-9")
+    server.on_redeem = lambda: config.write_text(replaced)  # a CLI that takes no lock
+    client = auth("prod", server.url)
+
+    client.get_headers()
+
+    assert _stored(home) == replaced
+    assert client.credentials.refresh_token == "rt-1"
+
+
+def test_rejected_refresh_token_is_not_sent_again(home):
+    server = TokenServer(valid_refresh_tokens=())
+    try:
+        client = auth("prod", server.url)
+        for _ in range(3):
+            with pytest.raises(CredentialsError):
+                client.get_headers()
+    finally:
+        server.close()
+
+    assert server.redeemed == ["rt-0"]
+
+
+def test_rejected_client_recovers_after_a_new_login(home):
+    server = TokenServer(valid_refresh_tokens=("rt-9",))
+    try:
+        client = auth("prod", server.url)
+        with pytest.raises(CredentialsError):
+            client.get_headers()
+        (home / ".blaxel" / "config.yaml").write_text(CONFIG.replace("rt-0", "rt-9"))
+
+        client.get_headers()
+    finally:
+        server.close()
+
+    assert server.redeemed == ["rt-0", "rt-9"]
+    assert _stored_refresh_token(home) == "rt-1"
+
+
+def test_short_lived_token_with_most_of_its_lifetime_left_is_not_refreshed(home, server):
+    now = int(time.time())
+    two_minute_token = _jwt(now + 70, 1, iat=now - 50)
+    (home / ".blaxel" / "config.yaml").write_text(
+        CONFIG.replace(EXPIRED_ACCESS_TOKEN, two_minute_token)
+    )
+
+    headers = auth("prod", server.url).get_headers()
+
+    assert headers["Authorization"] == f"Bearer {two_minute_token}"
+    assert server.redeemed == []
+
+
+def test_hour_long_token_is_refreshed_once_a_fifth_of_its_lifetime_is_left(home, server):
+    now = int(time.time())
+    eleven_minutes_left = _jwt(now + 660, 1, iat=now - 2940)
+    (home / ".blaxel" / "config.yaml").write_text(
+        CONFIG.replace(EXPIRED_ACCESS_TOKEN, eleven_minutes_left)
+    )
+
+    auth("prod", server.url).get_headers()
+
+    assert server.redeemed == ["rt-0"]
+
+
+def test_symlinked_config_stays_a_symlink(home, server):
+    real = home / "dotfiles" / "blaxel.yaml"
+    real.parent.mkdir()
+    real.write_text(CONFIG)
+    link = home / ".blaxel" / "config.yaml"
+    link.unlink()
+    link.symlink_to(real)
+
+    auth("prod", server.url).get_headers()
+
+    assert link.is_symlink()
+    assert "refresh_token: rt-1" in real.read_text()
