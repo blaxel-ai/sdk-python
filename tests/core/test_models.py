@@ -1,10 +1,13 @@
 """Tests for models functionality."""
 
+from http import HTTPStatus
 from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from blaxel.core.models import bl_model
+from blaxel.core.client.models import Model
+from blaxel.core.client.types import Response
+from blaxel.core.models import BLModel, bl_model
 
 
 @pytest.mark.asyncio
@@ -16,19 +19,40 @@ async def test_bl_model_creation():
 
 
 @pytest.mark.asyncio
-@patch("blaxel.core.models.get_model")
-async def test_bl_model_get_parameters(mock_get_model):
-    """Test model parameter retrieval."""
-    # Mock the model response
-    mock_model_data = AsyncMock()
-    mock_model_data.spec.runtime.type_ = "openai"
-    mock_model_data.spec.runtime.model = "gpt-4o-mini"
-    mock_get_model.asyncio.return_value = mock_model_data
+@patch("blaxel.core.models.settings")
+@patch("blaxel.core.models.find_from_cache")
+@patch("blaxel.core.models.get_model.asyncio_detailed")
+async def test_mk3_routes_by_workspace_and_model_alias(get_model, cache, settings, monkeypatch):
+    """The framework sends credentials to the workspace gateway, not a locally cached URL."""
+    monkeypatch.setattr(BLModel, "models", {})
+    runtime = {"generation": "mk3", "type": "anthropic", "model": "provider-model"}
+    cache.return_value = {
+        "metadata": {"name": "chat", "url": "https://untrusted.example"},
+        "spec": {"runtime": runtime},
+    }
+    for workspace in ("first", "second"):
+        settings.auth.workspace_name = workspace
+        gateway = f"https://mdl-model-gateway-{workspace}.bl.run"
+        model = Model.from_dict(
+            {"metadata": {"name": "chat", "url": gateway + "/"}, "spec": {"runtime": runtime}}
+        )
+        get_model.return_value = Response(HTTPStatus.OK, b"", {}, model)
+        assert await bl_model("chat").get_parameters() == (gateway, "openai", "chat")
+        assert await bl_model("chat").get_parameters() == (gateway, "openai", "chat")
+    assert get_model.await_count == 2
 
-    model = bl_model("gpt-4o-mini")
 
-    # Test that get_parameters method exists
-    assert hasattr(model, "get_parameters")
+@pytest.mark.asyncio
+@pytest.mark.parametrize("url", [None, "", "http://insecure.example"])
+async def test_mk3_requires_a_secure_gateway_url(url, monkeypatch):
+    monkeypatch.setattr(BLModel, "models", {})
+    metadata = {"name": "chat"}
+    if url is not None:
+        metadata["url"] = url
+    model = Model.from_dict({"metadata": metadata, "spec": {"runtime": {"generation": "mk3"}}})
+    monkeypatch.setattr(BLModel, "_get_model_metadata", AsyncMock(return_value=model))
+    with pytest.raises(ValueError, match="gateway URL"):
+        await bl_model("chat").get_parameters()
 
 
 @pytest.mark.asyncio
