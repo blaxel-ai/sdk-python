@@ -26,7 +26,10 @@ from blaxel.core.client.api.jobs.create_job_execution import _parse_response
 from blaxel.core.common.sentry import (
     _OPTIONAL_INTEGRATION_ENTRYPOINT_MODULES,
     _is_optional_dependency_error,
+    _is_server_response_error,
 )
+from blaxel.core.errors import BlaxelError
+from blaxel.core.sandbox.types import ResponseError
 
 
 def _raise_in_file(filename: str, code: str, namespace=None) -> BaseException:
@@ -236,6 +239,51 @@ except errors.UnexpectedStatus as exc:
         assert namespace["handled_status"] == 404
         assert installed_sentry_hooks.captured == []
         assert installed_sentry_hooks.main_hook_calls == []
+
+    def test_unhandled_http_response_error_is_not_captured(self, installed_sentry_hooks):
+        """Regression for SDK-PYTHON-143: an uncaught HTTP 403 the server returned is a
+        typed API response the caller failed to handle, not a defect in the SDK."""
+        exc = _raise_in_sdk(
+            "core/client/api/compute/get_sandbox.py",
+            "from blaxel.core.client.errors import UnexpectedStatus\n"
+            'raise UnexpectedStatus(403, b\'{"error": "Forbidden"}\', {})',
+        )
+
+        sys.excepthook(type(exc), exc, exc.__traceback__)
+        _wait_for_background_capture()
+
+        assert installed_sentry_hooks.captured == []
+        assert installed_sentry_hooks.main_hook_calls == [(type(exc), exc, exc.__traceback__)]
+
+    def test_unhandled_typed_status_errors_are_not_captured(self, installed_sentry_hooks):
+        """Conflict, rate-limit, and other typed Blaxel API errors are server responses."""
+        conflict = _raise_in_sdk(
+            "core/client/api/compute/create_sandbox.py",
+            "from blaxel.core.client.errors import ConflictError\n"
+            'raise ConflictError(409, b\'{"error": "exists"}\', {})',
+        )
+        rate_limited = _raise_in_sdk(
+            "core/client/api/compute/create_sandbox.py",
+            "from blaxel.core.client.errors import RateLimitError\n"
+            'raise RateLimitError(429, b\'{"error": "slow down"}\', {"retry-after": "1"})',
+        )
+
+        for exc in (conflict, rate_limited):
+            sys.excepthook(type(exc), exc, exc.__traceback__)
+        _wait_for_background_capture()
+
+        assert installed_sentry_hooks.captured == []
+
+    def test_unhandled_sdk_bug_is_still_captured_alongside_the_http_filter(
+        self, installed_sentry_hooks
+    ):
+        """Anti-over-suppression: a genuine SDK defect is not a BlaxelError and reports."""
+        exc = _raise_in_sdk("core/broken.py", "raise KeyError('metadata')")
+
+        sys.excepthook(type(exc), exc, exc.__traceback__)
+        _wait_for_background_capture()
+
+        assert installed_sentry_hooks.captured == [(exc, "excepthook")]
 
     def test_unhandled_sdk_exception_is_captured_and_chained(self, installed_sentry_hooks):
         exc = _raise_in_sdk("core/broken.py", "raise RuntimeError('sdk failure')")
@@ -570,6 +618,29 @@ class BrokenFinalizer:
         assert installed_sentry_hooks.captured == []
         assert installed_sentry_hooks.thread_hook_calls == [args]
 
+    @pytest.mark.skipif(
+        not sentry._EXCEPTION_GROUP_TYPES,
+        reason="Exception groups require Python 3.11 or the exceptiongroup backport",
+    )
+    def test_exception_group_filters_http_response_leaf_but_keeps_sdk_bug(
+        self, installed_sentry_hooks
+    ):
+        http_exc = _raise_in_sdk(
+            "core/client/api/compute/get_sandbox.py",
+            "from blaxel.core.client.errors import UnexpectedStatus\n"
+            "raise UnexpectedStatus(403, b'forbidden', {})",
+        )
+        bug_exc = _raise_in_sdk("core/broken.py", "raise RuntimeError('real sdk bug')")
+        group_type = sentry._EXCEPTION_GROUP_TYPES[0]
+        group = group_type("task failures", [http_exc, bug_exc])
+
+        sys.excepthook(type(group), group, group.__traceback__)
+        _wait_for_background_capture()
+
+        assert len(installed_sentry_hooks.captured) == 1
+        captured_group, _ = installed_sentry_hooks.captured[0]
+        assert _exception_group_leaves(captured_group) == [bug_exc]
+
 
 class TestSentryDelivery:
     def test_successful_delivery_is_not_duplicated_by_flush(self, monkeypatch):
@@ -795,3 +866,35 @@ def test_event_user_is_the_workspace(monkeypatch, workspace, user):
     event = sentry._error_to_sentry_event(exc, "excepthook")
 
     assert event.get("user") == user
+
+
+class TestServerResponseErrorClassification:
+    """Typed Blaxel API errors are server responses the caller must handle, not SDK bugs."""
+
+    def test_unexpected_status_is_a_server_response(self):
+        assert _is_server_response_error(errors.UnexpectedStatus(403, b"forbidden", {})) is True
+
+    def test_conflict_and_rate_limit_are_server_responses(self):
+        assert _is_server_response_error(errors.ConflictError(409, b"", {})) is True
+        assert _is_server_response_error(errors.RateLimitError(429, b"", {})) is True
+
+    def test_legacy_response_error_is_a_server_response(self):
+        error = ResponseError(httpx.Response(403, content=b'{"error": "Forbidden"}'))
+        assert _is_server_response_error(error) is True
+
+    def test_base_blaxel_error_is_a_server_response(self):
+        assert _is_server_response_error(BlaxelError("boom", status=403)) is True
+
+    @pytest.mark.parametrize(
+        "exc",
+        [
+            KeyError("metadata"),
+            TypeError("bad type"),
+            AttributeError("missing attr"),
+            ValueError("bad value"),
+            RuntimeError("generic"),
+            httpx.ConnectError("connection refused"),
+        ],
+    )
+    def test_genuine_sdk_and_transport_failures_are_not_server_responses(self, exc):
+        assert _is_server_response_error(exc) is False
