@@ -26,6 +26,7 @@ from blaxel.core.client.api.jobs.create_job_execution import _parse_response
 from blaxel.core.common.sentry import (
     _OPTIONAL_INTEGRATION_ENTRYPOINT_MODULES,
     _is_optional_dependency_error,
+    _missing_module_name,
 )
 
 
@@ -470,6 +471,23 @@ class BrokenFinalizer:
         assert installed_sentry_hooks.captured == []
         assert installed_sentry_hooks.main_hook_calls == [(type(exc), exc, exc.__traceback__)]
 
+    def test_unhandled_optional_import_without_name_is_filtered_and_chained(
+        self, installed_sentry_hooks
+    ):
+        """Regression for SDK-PYTHON-C9: a llama_index import failure raised from
+        inside the optional integration must stay filtered even when the error
+        carries no ``name`` attribute (so only its message identifies it)."""
+        exc = _raise_in_sdk(
+            "llamaindex/model.py",
+            "raise ModuleNotFoundError(\"No module named 'llama_index'\")",
+        )
+
+        sys.excepthook(type(exc), exc, exc.__traceback__)
+        _wait_for_background_capture()
+
+        assert installed_sentry_hooks.captured == []
+        assert installed_sentry_hooks.main_hook_calls == [(type(exc), exc, exc.__traceback__)]
+
     def test_similar_application_path_is_not_treated_as_sdk(self, installed_sentry_hooks):
         exc = _raise_in_file(
             "/tmp/customer/blaxel/core/broken.py",
@@ -728,6 +746,39 @@ class TestIsOptionalDependencyError:
         )
         assert _is_optional_dependency_error(type(exc), exc) is True
 
+    def test_missing_dep_without_name_while_loading_integration_is_optional(self):
+        """Regression for SDK-PYTHON-C9: the missing module name is recovered from
+        the message when the ImportError carries no ``name`` attribute."""
+        exc = _raise_in_sdk(
+            "llamaindex/model.py",
+            "raise ModuleNotFoundError(\"No module named 'llama_index'\")",
+        )
+        assert getattr(exc, "name", None) is None
+        assert _is_optional_dependency_error(type(exc), exc) is True
+
+    def test_wrapped_import_error_without_name_while_loading_integration_is_optional(self):
+        exc = _raise_in_sdk(
+            "llamaindex/__init__.py",
+            "raise ImportError(\"No module named 'llama_index'\")",
+        )
+        assert _is_optional_dependency_error(type(exc), exc) is True
+
+    def test_missing_core_module_without_name_is_not_optional(self):
+        """A genuine core packaging bug must still reach Sentry even when the
+        import error drops its ``name`` (message is the only module hint)."""
+        exc = _raise_in_sdk(
+            "core/models/__init__.py",
+            "raise ModuleNotFoundError(\"No module named 'blaxel.core.missing'\")",
+        )
+        assert _is_optional_dependency_error(type(exc), exc) is False
+
+    def test_missing_dep_without_name_outside_integration_is_not_optional(self):
+        exc = _raise_in_sdk(
+            "core/models/__init__.py",
+            "raise ModuleNotFoundError(\"No module named 'llama_index'\")",
+        )
+        assert _is_optional_dependency_error(type(exc), exc) is False
+
     def test_similar_application_path_does_not_count_as_optional_integration(self):
         exc = _raise_in_file(
             "/tmp/customer/blaxel/openai/model.py",
@@ -777,6 +828,27 @@ class TestIsOptionalDependencyError:
         exc.__cause__ = exc
 
         assert _is_optional_dependency_error(type(exc), exc) is False
+
+
+class TestMissingModuleName:
+    """Cover recovering the missing module name used by import-error filtering."""
+
+    def test_prefers_the_name_attribute(self):
+        exc = ModuleNotFoundError("No module named 'llama_index'", name="llama_index")
+        assert _missing_module_name(exc) == "llama_index"
+
+    def test_falls_back_to_the_message_when_name_is_missing(self):
+        exc = ModuleNotFoundError("No module named 'llama_index'")
+        assert getattr(exc, "name", None) is None
+        assert _missing_module_name(exc) == "llama_index"
+
+    def test_parses_a_dotted_submodule_from_the_message(self):
+        exc = ImportError("No module named 'llama_index.llms.openai'")
+        assert _missing_module_name(exc) == "llama_index.llms.openai"
+
+    def test_returns_empty_when_no_module_name_is_present(self):
+        exc = ImportError("cannot import name 'Foo' from 'bar'")
+        assert _missing_module_name(exc) == ""
 
 
 @pytest.mark.parametrize(
