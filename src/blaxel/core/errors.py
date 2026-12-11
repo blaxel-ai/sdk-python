@@ -81,6 +81,7 @@ BlaxelErrorCode = Literal[
     "HANDLER_ERROR",
     "INTERNAL_ERROR",
     "UNKNOWN_ERROR",
+    "FEATURE_NOT_ENABLED",
 ]
 BlaxelErrorCodeValue = Union[BlaxelErrorCode, str, int]
 
@@ -230,6 +231,7 @@ class BlaxelError(Exception):
     docs_url: str | None
     origin: str | None
     timestamp: str | None
+    feature: str | None
     body: Any
     response: httpx.Response | None
 
@@ -266,6 +268,7 @@ class BlaxelError(Exception):
         self.docs_url = _body_text(body, "docs_url")
         self.origin = _body_text(body, "origin")
         self.timestamp = _body_text(body, "timestamp")
+        self.feature = _body_text(body, "feature")
         self.body = body
         self.response = _response_snapshot(response) if response is not None else None
 
@@ -297,6 +300,24 @@ def is_blaxel_error(
     if code is None:
         return True
     return err.code == code if isinstance(code, str | int) else err.code in code
+
+
+FEATURE_NOT_ENABLED = "FEATURE_NOT_ENABLED"
+
+
+def is_feature_not_enabled_error(err: object, feature: str | None = None) -> TypeGuard[BlaxelError]:
+    if not isinstance(err, BlaxelError):
+        return False
+    headers = err.response.headers if err.response is not None else None
+    codes = (
+        err.code,
+        _body_text(err.body, "code"),
+        _body_text(err.body, "error_code"),
+        _read_header(headers, "x-blaxel-error-code"),
+    )
+    if FEATURE_NOT_ENABLED not in codes:
+        return False
+    return feature is None or err.feature == feature
 
 
 class _APIError(BlaxelError):
@@ -332,4 +353,5 @@ __all__ = [
     "BlaxelPlatformErrorBody",
     "BlaxelSandboxApiErrorBody",
     "is_blaxel_error",
+    "is_feature_not_enabled_error",
 ]
