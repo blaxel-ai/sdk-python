@@ -570,9 +570,9 @@ class SyncSandboxInstance:
                 QUOTA_EXCEEDED. Not retryable until usage drops or the quota is
                 raised; it is not a RateLimitError.
             blaxel.core.client.errors.RateLimitError: HTTP 429 rate limit
-                (WORKSPACE_RATE_LIMIT_EXCEEDED or RATE_LIMIT_EXCEEDED).
-                ``retryable`` is True; ``retry_after_seconds`` says how long
-                to wait when the server says.
+                (WORKSPACE_RATE_LIMIT_EXCEEDED, CLUSTER_RATE_LIMIT_EXCEEDED
+                or the older RATE_LIMIT_EXCEEDED). Check ``retryable`` and
+                ``retry_after_seconds`` before trying again.
             blaxel.core.client.errors.UnexpectedStatus: For a status the API
                 does not document for this call.
 

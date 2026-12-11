@@ -227,6 +227,20 @@ async def test_quota_429_follows_a_server_that_says_to_retry(
 
 
 @pytest.mark.parametrize("sync", [False, True])
+async def test_cluster_rate_limit_reports_the_region_and_wait(monkeypatch, sync):
+    body = {"code": 429, "error_code": "CLUSTER_RATE_LIMIT_EXCEEDED", "message": "Region busy"}
+    _mock_create(monkeypatch, 429, body, {"Retry-After": "5"})
+    with pytest.raises(client_errors.RateLimitError) as caught:
+        await _create(sync)
+    error = caught.value
+    assert error.code == "CLUSTER_RATE_LIMIT_EXCEEDED"
+    assert error.retryable is True
+    assert error.retry_after_seconds == 5
+    assert "region's creation rate limit" in str(error)
+    assert "retry after 5 s" in str(error)
+
+
+@pytest.mark.parametrize("sync", [False, True])
 async def test_rate_limit_follows_a_body_that_says_not_to_retry(monkeypatch, sync):
     body = {
         "code": "WORKSPACE_RATE_LIMIT_EXCEEDED",
@@ -303,6 +317,7 @@ DEFAULTS = [
     (429, "QUOTA_EXCEEDED", False),
     (400, "QUOTA_EXCEEDED", False),
     (429, "WORKSPACE_RATE_LIMIT_EXCEEDED", True),
+    (429, "CLUSTER_RATE_LIMIT_EXCEEDED", True),
     (429, "RATE_LIMIT_EXCEEDED", True),
     (503, "AUTHENTICATION_UNAVAILABLE", True),
     (403, "AUTHENTICATION_FAILED", False),
