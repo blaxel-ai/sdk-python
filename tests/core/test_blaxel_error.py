@@ -9,6 +9,7 @@ import pytest
 
 from blaxel.core import (
     ApplicationAPIError,
+    BlaxelApiErrorBody,
     BlaxelError,
     BlaxelErrorCode,
     DriveAPIError,
@@ -23,6 +24,7 @@ from blaxel.core import (
 )
 from blaxel.core.client import errors
 from blaxel.core.client.api.compute import create_sandbox, get_sandbox
+from blaxel.core.client.api.images import get_image
 from blaxel.core.client.client import Client
 from blaxel.core.client.models.error import Error
 from blaxel.core.client.models.sandbox_error import SandboxError
@@ -601,8 +603,28 @@ def test_known_code_literal_matches_typescript_contract():
     HANDLER_ERROR INTERNAL_ERROR UNKNOWN_ERROR REQUEST_BLOCKED
     WORKSPACE_ACCESS_DENIED REQUEST_EXCEEDS_LIMIT PLAN_LIMIT_REACHED ACCOUNT_SUSPENDED
     FORK_LIMIT_REACHED ONLY_ONE_ALLOWED JOB_CAPACITY_EXCEEDED BUILD_QUEUE_FULL
+    RESOURCE_NOT_FOUND DRIVE_ACCESS_TOKEN_REQUIRED CLUSTER_RATE_LIMIT_EXCEEDED
     """.split()
     assert set(get_args(BlaxelErrorCode)) == set(expected)
+
+
+def test_missing_image_is_not_a_gateway_404():
+    body: BlaxelApiErrorBody = {
+        "code": 404,
+        "error": "Image not found",
+        "error_code": "RESOURCE_NOT_FOUND",
+        "retryable": False,
+    }
+    transport = httpx.MockTransport(lambda _: httpx.Response(404, json=body))
+    with Client(base_url="https://api.test/v0", httpx_args={"transport": transport}) as client:
+        with pytest.raises(BlaxelError) as caught:
+            get_image.sync_detailed("sandbox", "missing", client=client)
+    assert caught.value.status == 404
+    assert is_blaxel_error(caught.value, "RESOURCE_NOT_FOUND")
+    assert caught.value.origin is None
+    assert not is_blaxel_error(
+        BlaxelError("gateway", status=404, body=PLATFORM), "RESOURCE_NOT_FOUND"
+    )
 
 
 def test_registered_error_code_wins_over_the_numeric_status_code():

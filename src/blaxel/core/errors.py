@@ -41,6 +41,8 @@ BlaxelErrorCode = Literal[
     "AUTHENTICATION_UNAVAILABLE",
     "WORKSPACE_REQUIRED",
     "WORKSPACE_ACCESS_DENIED",
+    "DRIVE_ACCESS_TOKEN_REQUIRED",
+    "RESOURCE_NOT_FOUND",
     # Limits: QUOTA_EXCEEDED and the plan, usage, fork and one-only limits are
     # not retryable; the rate limits, JOB_CAPACITY_EXCEEDED and
     # BUILD_QUEUE_FULL are.
@@ -50,6 +52,7 @@ BlaxelErrorCode = Literal[
     "FORK_LIMIT_REACHED",
     "ONLY_ONE_ALLOWED",
     "JOB_CAPACITY_EXCEEDED",
+    "CLUSTER_RATE_LIMIT_EXCEEDED",
     "BUILD_QUEUE_FULL",
     # Sandbox creation and fork
     "READ_FAILED",
@@ -102,11 +105,17 @@ BlaxelErrorCode = Literal[
 BlaxelErrorCodeValue = Union[BlaxelErrorCode, str, int]
 
 
-class BlaxelApiErrorBody(TypedDict):
-    """Generic control-plane error; ``code`` is the numeric HTTP status."""
-
+class _ApiErrorRequired(TypedDict):
     error: str
     code: int
+
+
+class BlaxelApiErrorBody(_ApiErrorRequired, total=False):
+    """Generic control-plane error with optional registered /v0 fields."""
+
+    error_code: Union[BlaxelErrorCode, str]
+    retryable: bool
+    request_id: str
 
 
 class _ActionErrorRequired(TypedDict):

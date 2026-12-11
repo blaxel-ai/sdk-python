@@ -83,7 +83,8 @@ async def test_auth_unavailable_is_retried_then_succeeds():
         assert mock_create.await_count == 2
 
 
-async def test_persistent_auth_failure_stops_after_bounded_retries_with_clear_message():
+async def test_persistent_auth_failure_stops_after_bounded_retries_with_clear_message(monkeypatch):
+    monkeypatch.setattr(async_module, "settings", MagicMock(workspace="example-workspace"))
     with patch(ASYNC_CREATE, new_callable=AsyncMock) as mock_create:
         mock_create.return_value = _auth_failed()
 
@@ -100,7 +101,7 @@ async def test_persistent_auth_failure_stops_after_bounded_retries_with_clear_me
         assert "a key it does not recognize" in message
         assert "if they are right, retry in a few seconds" in message
         assert "BL_API_KEY and BL_WORKSPACE" in message
-        assert "current workspace: '" in message
+        assert "current workspace: 'example-workspace'" in message
 
 
 async def test_persistent_auth_unavailable_reraises_the_original_error():
