@@ -63,13 +63,13 @@ class ContentSearchMatch:
         if not src_dict:
             return None
         d = dict(src_dict)
-        column = d.pop("column")
+        column = d.pop("column", UNSET)
 
-        line = d.pop("line")
+        line = d.pop("line", UNSET)
 
-        path = d.pop("path")
+        path = d.pop("path", UNSET)
 
-        text = d.pop("text")
+        text = d.pop("text", UNSET)
 
         context = d.pop("context", UNSET)
 

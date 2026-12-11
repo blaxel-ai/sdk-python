@@ -6,6 +6,8 @@ from typing import Any, TypeVar
 from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 
+from ..types import UNSET
+
 T = TypeVar("T", bound="Subdirectory")
 
 
@@ -42,9 +44,9 @@ class Subdirectory:
         if not src_dict:
             return None
         d = dict(src_dict)
-        name = d.pop("name")
+        name = d.pop("name", UNSET)
 
-        path = d.pop("path")
+        path = d.pop("path", UNSET)
 
         subdirectory = cls(
             name=name,

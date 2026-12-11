@@ -51,9 +51,14 @@ class ArchiveChange:
         if not src_dict:
             return None
         d = dict(src_dict)
-        kind = ArchiveChangeKind(d.pop("kind"))
+        _kind = d.pop("kind", UNSET)
+        kind: ArchiveChangeKind | Unset
+        if isinstance(_kind, Unset) or _kind == "":
+            kind = UNSET
+        else:
+            kind = ArchiveChangeKind(_kind)
 
-        path = d.pop("path")
+        path = d.pop("path", UNSET)
 
         size = d.pop("size", UNSET)
 

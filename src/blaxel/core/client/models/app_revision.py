@@ -98,7 +98,7 @@ class AppRevision:
         if not src_dict:
             return None
         d = dict(src_dict)
-        image = d.pop("image")
+        image = d.pop("image", UNSET)
 
         created_at = d.pop("createdAt", d.pop("created_at", UNSET))
 

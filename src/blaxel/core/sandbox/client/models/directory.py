@@ -83,19 +83,19 @@ class Directory:
             return None
         d = dict(src_dict)
         files = []
-        _files = d.pop("files")
-        for files_item_data in _files:
+        _files = d.pop("files", UNSET)
+        for files_item_data in _files or []:
             files_item = File.from_dict(files_item_data)
 
             files.append(files_item)
 
-        name = d.pop("name")
+        name = d.pop("name", UNSET)
 
-        path = d.pop("path")
+        path = d.pop("path", UNSET)
 
         subdirectories = []
-        _subdirectories = d.pop("subdirectories")
-        for subdirectories_item_data in _subdirectories:
+        _subdirectories = d.pop("subdirectories", UNSET)
+        for subdirectories_item_data in _subdirectories or []:
             subdirectories_item = Subdirectory.from_dict(subdirectories_item_data)
 
             subdirectories.append(subdirectories_item)

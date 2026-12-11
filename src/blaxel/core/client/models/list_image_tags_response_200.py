@@ -6,6 +6,8 @@ from typing import TYPE_CHECKING, Any, TypeVar
 from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 
+from ..types import UNSET
+
 if TYPE_CHECKING:
     from ..models.image_tag import ImageTag
     from ..models.pagination_meta import PaginationMeta
@@ -61,13 +63,13 @@ class ListImageTagsResponse200:
             return None
         d = dict(src_dict)
         data = []
-        _data = d.pop("data")
-        for data_item_data in _data:
+        _data = d.pop("data", UNSET)
+        for data_item_data in _data or []:
             data_item = ImageTag.from_dict(data_item_data)
 
             data.append(data_item)
 
-        meta = PaginationMeta.from_dict(d.pop("meta"))
+        meta = PaginationMeta.from_dict(d.pop("meta", UNSET))
 
         list_image_tags_response_200 = cls(
             data=data,

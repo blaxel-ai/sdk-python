@@ -64,13 +64,18 @@ class JobVolume:
         if not src_dict:
             return None
         d = dict(src_dict)
-        mount_path = d.pop("mountPath") if "mountPath" in d else d.pop("mount_path")
+        mount_path = d.pop("mountPath", d.pop("mount_path", UNSET))
 
-        name = d.pop("name")
+        name = d.pop("name", UNSET)
 
-        size_mb = d.pop("sizeMb") if "sizeMb" in d else d.pop("size_mb")
+        size_mb = d.pop("sizeMb", d.pop("size_mb", UNSET))
 
-        type_ = JobVolumeType(d.pop("type") if "type" in d else d.pop("type_"))
+        _type_ = d.pop("type", d.pop("type_", UNSET))
+        type_: JobVolumeType | Unset
+        if isinstance(_type_, Unset) or _type_ == "":
+            type_ = UNSET
+        else:
+            type_ = JobVolumeType(_type_)
 
         read_only = d.pop("readOnly", d.pop("read_only", UNSET))
 

@@ -122,27 +122,32 @@ class ProcessResponse:
         if not src_dict:
             return None
         d = dict(src_dict)
-        command = d.pop("command")
+        command = d.pop("command", UNSET)
 
-        completed_at = d.pop("completedAt") if "completedAt" in d else d.pop("completed_at")
+        completed_at = d.pop("completedAt", d.pop("completed_at", UNSET))
 
-        exit_code = d.pop("exitCode") if "exitCode" in d else d.pop("exit_code")
+        exit_code = d.pop("exitCode", d.pop("exit_code", UNSET))
 
-        logs = d.pop("logs")
+        logs = d.pop("logs", UNSET)
 
-        name = d.pop("name")
+        name = d.pop("name", UNSET)
 
-        pid = d.pop("pid")
+        pid = d.pop("pid", UNSET)
 
-        started_at = d.pop("startedAt") if "startedAt" in d else d.pop("started_at")
+        started_at = d.pop("startedAt", d.pop("started_at", UNSET))
 
-        status = ProcessResponseStatus(d.pop("status"))
+        _status = d.pop("status", UNSET)
+        status: ProcessResponseStatus | Unset
+        if isinstance(_status, Unset) or _status == "":
+            status = UNSET
+        else:
+            status = ProcessResponseStatus(_status)
 
-        stderr = d.pop("stderr")
+        stderr = d.pop("stderr", UNSET)
 
-        stdout = d.pop("stdout")
+        stdout = d.pop("stdout", UNSET)
 
-        working_dir = d.pop("workingDir") if "workingDir" in d else d.pop("working_dir")
+        working_dir = d.pop("workingDir", d.pop("working_dir", UNSET))
 
         keep_alive = d.pop("keepAlive", d.pop("keep_alive", UNSET))
 

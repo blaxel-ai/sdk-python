@@ -64,7 +64,7 @@ class PreviewTokenMetadata:
         if not src_dict:
             return None
         d = dict(src_dict)
-        name = d.pop("name")
+        name = d.pop("name", UNSET)
 
         preview_name = d.pop("previewName", d.pop("preview_name", UNSET))
 

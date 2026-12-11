@@ -115,7 +115,7 @@ class ProcessRequest:
         if not src_dict:
             return None
         d = dict(src_dict)
-        command = d.pop("command")
+        command = d.pop("command", UNSET)
 
         _env = d.pop("env", UNSET)
         env: ProcessRequestEnv | Unset

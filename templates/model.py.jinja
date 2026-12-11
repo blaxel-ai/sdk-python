@@ -228,8 +228,19 @@ return field_dict
 {% endif %}
 {% for property in model.required_properties + model.optional_properties %}
     {% set wire_name = property.name | in_double_quote_literal %}
-    {# Blaxel: also accept the snake_case python name as input key #}
-    {% if property.required %}
+    {% import "property_templates/" + property.template as prop_template %}
+    {# Blaxel: also accept the snake_case python name as input key. A missing key
+       degrades to UNSET for every property whose construct tolerates it -- scalars
+       read as-is, nested models (X.from_dict(UNSET) returns None), enums (guarded
+       below) and lists (read as an empty list) -- so a partial or version-skewed
+       response deserializes with an UNSET/empty field instead of raising a raw
+       KeyError deep inside from_dict (reported by the last-chance Sentry hook as the
+       scrubbed 'KeyError: Unhandled SDK exception'). Constructs that cannot accept
+       UNSET (datetimes, unions) keep requiring the key, and error models keep
+       requiring every field so a malformed error response surfaces as before
+       (see test_generated_schema_mismatch_behavior_is_unchanged, PM-2046). #}
+    {% set unset_tolerant = (not is_error_model) and ((not prop_template.construct) or property.template in ("model_property.py.jinja", "enum_property.py.jinja", "list_property.py.jinja")) %}
+    {% if property.required and not unset_tolerant %}
         {% if property.name != property.python_name %}
             {% set property_source = 'd.pop("' + wire_name + '") if "' + wire_name + '" in d else d.pop("' + property.python_name + '")' %}
         {% else %}
@@ -242,7 +253,6 @@ return field_dict
             {% set property_source = 'd.pop("' + wire_name + '", UNSET)' %}
         {% endif %}
     {% endif %}
-    {% import "property_templates/" + property.template as prop_template %}
     {% if paginated_list.value and property.python_name == "meta" and property.required %}
         meta = UNSET if isinstance(_meta, Unset) else PaginationMeta.from_dict(_meta)
     {% elif prop_template.construct %}

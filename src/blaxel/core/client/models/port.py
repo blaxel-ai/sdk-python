@@ -55,7 +55,7 @@ class Port:
         if not src_dict:
             return None
         d = dict(src_dict)
-        target = d.pop("target")
+        target = d.pop("target", UNSET)
 
         name = d.pop("name", UNSET)
 

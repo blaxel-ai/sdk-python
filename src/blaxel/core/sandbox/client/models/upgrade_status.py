@@ -81,11 +81,16 @@ class UpgradeStatus:
         if not src_dict:
             return None
         d = dict(src_dict)
-        status = ProcessUpgradeState(d.pop("status"))
+        _status = d.pop("status", UNSET)
+        status: ProcessUpgradeState | Unset
+        if isinstance(_status, Unset) or _status == "":
+            status = UNSET
+        else:
+            status = ProcessUpgradeState(_status)
 
-        step = d.pop("step")
+        step = d.pop("step", UNSET)
 
-        version = d.pop("version")
+        version = d.pop("version", UNSET)
 
         binary_path = d.pop("binaryPath", d.pop("binary_path", UNSET))
 

@@ -57,7 +57,7 @@ class SandboxSnapshotSource:
         if not src_dict:
             return None
         d = dict(src_dict)
-        name = d.pop("name")
+        name = d.pop("name", UNSET)
 
         deleted = d.pop("deleted", UNSET)
 

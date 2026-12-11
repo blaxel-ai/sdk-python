@@ -6,6 +6,8 @@ from typing import Any, TypeVar
 from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 
+from ..types import UNSET
+
 T = TypeVar("T", bound="ProcessLogs")
 
 
@@ -48,11 +50,11 @@ class ProcessLogs:
         if not src_dict:
             return None
         d = dict(src_dict)
-        logs = d.pop("logs")
+        logs = d.pop("logs", UNSET)
 
-        stderr = d.pop("stderr")
+        stderr = d.pop("stderr", UNSET)
 
-        stdout = d.pop("stdout")
+        stdout = d.pop("stdout", UNSET)
 
         process_logs = cls(
             logs=logs,
