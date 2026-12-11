@@ -15,6 +15,7 @@ from typing import AsyncGenerator, Dict, Generator
 
 from httpx import Request, Response, post
 
+from ..common.server_warnings import report_response_warnings
 from .config_store import (
     ConfigUnreadableError,
     config_lock,
@@ -298,6 +299,7 @@ class DeviceMode(BlaxelAuth):
             )
         except Exception as e:
             return Exception(f"Failed to refresh token: {str(e)}")
+        report_response_warnings(response)
 
         if response.status_code in (400, 401) or _is_invalid_grant(response):
             self._rejected_refresh_token = sent_refresh_token

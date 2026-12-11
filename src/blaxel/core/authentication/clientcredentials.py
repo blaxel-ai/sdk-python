@@ -12,6 +12,7 @@ from typing import Generator
 import requests
 from httpx import Request, Response
 
+from ..common.server_warnings import report_server_warnings
 from .types import BlaxelAuth
 
 
@@ -66,6 +67,8 @@ class ClientCredentials(BlaxelAuth):
             }
             body = {"grant_type": "client_credentials"}
             response = requests.post(f"{self.base_url}/oauth/token", headers=headers, json=body)
+            # requests joins repeated headers with ", ", which the parser splits again.
+            report_server_warnings([response.headers.get("Warning", "")])
             response.raise_for_status()
             creds = response.json()
             self.credentials.access_token = creds["access_token"]
