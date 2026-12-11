@@ -231,6 +231,7 @@ from .preview_token_metadata import PreviewTokenMetadata
 from .preview_token_spec import PreviewTokenSpec
 from .private_location import PrivateLocation
 from .proxy_config import ProxyConfig
+from .proxy_standby import ProxyStandby
 from .proxy_target import ProxyTarget
 from .proxy_target_body import ProxyTargetBody
 from .proxy_target_headers import ProxyTargetHeaders
@@ -554,6 +555,7 @@ __all__ = (
     "PreviewTokenSpec",
     "PrivateLocation",
     "ProxyConfig",
+    "ProxyStandby",
     "ProxyTarget",
     "ProxyTargetBody",
     "ProxyTargetHeaders",
