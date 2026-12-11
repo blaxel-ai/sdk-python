@@ -131,7 +131,7 @@ async def send_ok_response(
 @pytest.fixture(autouse=True)
 def no_retry_sleep(monkeypatch):
     monkeypatch.setattr(
-        "blaxel.core.sandbox.transient_retry._backoff_delay_seconds",
+        "blaxel.core.sandbox.transient_retry.backoff_delay_seconds",
         lambda *args: 0,
     )
 
