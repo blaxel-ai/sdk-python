@@ -307,7 +307,7 @@ def test_response_error_non_object_body(content, expected_body):
 @pytest.mark.parametrize(
     "status,cls_name", [(409, "ConflictError"), (429, "RateLimitError"), (418, "UnexpectedStatus")]
 )
-def test_generated_status_errors_keep_safe_messages_and_gain_metadata(module, status, cls_name):
+def test_generated_status_errors_show_api_reason_and_gain_metadata(module, status, cls_name):
     response = httpx.Response(status, json=PLATFORM, headers={"X-Cf-Request-Id": "safe-id"})
     error = module.from_response(status, response.content, response.headers, response=response)
     assert isinstance(error, getattr(module, cls_name))
@@ -318,7 +318,8 @@ def test_generated_status_errors_keep_safe_messages_and_gain_metadata(module, st
     assert error.body == PLATFORM
     assert_response_snapshot(error.response, response)
     assert error.request_id == "safe-id"
-    assert "workload" not in str(error)
+    assert str(error).endswith(" WORKLOAD_UNAVAILABLE: The workload is not available.")
+    assert "Do not recreate" not in str(error)
     assert error.message == str(error)
 
 
