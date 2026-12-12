@@ -607,7 +607,7 @@ async def test_modeled_429_rate_limit_keeps_retry_after():
     assert str(excinfo.value).endswith("retry after 3 s)")
 
 
-async def test_cluster_rate_limit_is_retryable(monkeypatch):
+async def test_region_rate_limit_is_retryable(monkeypatch):
     _mock_create(monkeypatch, 429, _limit_body("RATE_LIMIT_EXCEEDED", "rate limit exceeded"))
 
     with pytest.raises(client_errors.RateLimitError) as excinfo:

@@ -52,7 +52,7 @@ BlaxelErrorCode = Literal[
     "FORK_LIMIT_REACHED",
     "ONLY_ONE_ALLOWED",
     "JOB_CAPACITY_EXCEEDED",
-    "CLUSTER_RATE_LIMIT_EXCEEDED",
+    "REGION_RATE_LIMIT_EXCEEDED",
     "BUILD_QUEUE_FULL",
     # Sandbox creation and fork
     "READ_FAILED",

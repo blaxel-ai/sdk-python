@@ -229,7 +229,7 @@ def _failure_parts(error: object) -> tuple[int | None, Any, Mapping[str, str] | 
 _CREATE_RETRYABLE_DEFAULTS = {
     "QUOTA_EXCEEDED": False,
     "WORKSPACE_RATE_LIMIT_EXCEEDED": True,
-    "CLUSTER_RATE_LIMIT_EXCEEDED": True,
+    "REGION_RATE_LIMIT_EXCEEDED": True,
     "RATE_LIMIT_EXCEEDED": True,
     "AUTHENTICATION_UNAVAILABLE": True,
     "AUTHENTICATION_FAILED": False,
@@ -332,7 +332,7 @@ EDGE_BLOCKED_MESSAGE = (
 )
 _RATE_LIMIT_REASONS = {
     "WORKSPACE_RATE_LIMIT_EXCEEDED": "too many creations in flight in this workspace",
-    "CLUSTER_RATE_LIMIT_EXCEEDED": "the region's creation rate limit was reached",
+    "REGION_RATE_LIMIT_EXCEEDED": "the region's creation rate limit was reached",
     # Older API versions used the generic code for this same regional limit.
     "RATE_LIMIT_EXCEEDED": "the region's creation rate limit was reached",
 }
@@ -1202,7 +1202,7 @@ class SandboxInstance:
                 QUOTA_EXCEEDED. Not retryable until usage drops or the quota is
                 raised; it is not a RateLimitError.
             blaxel.core.client.errors.RateLimitError: HTTP 429 rate limit
-                (WORKSPACE_RATE_LIMIT_EXCEEDED, CLUSTER_RATE_LIMIT_EXCEEDED
+                (WORKSPACE_RATE_LIMIT_EXCEEDED, REGION_RATE_LIMIT_EXCEEDED
                 or the older RATE_LIMIT_EXCEEDED). Check ``retryable`` and
                 ``retry_after_seconds`` before trying again.
             blaxel.core.client.errors.UnexpectedStatus: For a status the API
