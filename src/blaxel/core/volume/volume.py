@@ -317,7 +317,8 @@ class VolumeInstance:
                 stacklevel=2,
             )
 
-        response = await create_volume(client=client, body=volume)
+        with VolumeAPIError._raised_for_status():
+            response = await create_volume(client=client, body=volume)
         if isinstance(response, Error):
             raise VolumeAPIError._from_error(response)
         return cls(response)
@@ -336,7 +337,8 @@ class VolumeInstance:
             VolumeAPIError: When the volume does not exist (``status_code``
                 404) or the API rejects the request.
         """
-        response = await get_volume(volume_name=volume_name, client=client)
+        with VolumeAPIError._raised_for_status():
+            response = await get_volume(volume_name=volume_name, client=client)
         if isinstance(response, Error):
             raise VolumeAPIError._from_error(response)
         return cls(response)
@@ -374,11 +376,12 @@ class VolumeInstance:
         """
 
         async def fetch_page(page_cursor: str | None):
-            response = await list_volumes(
-                client=client,
-                cursor=normalize_cursor(page_cursor),
-                limit=limit,
-            )
+            with VolumeAPIError._raised_for_status():
+                response = await list_volumes(
+                    client=client,
+                    cursor=normalize_cursor(page_cursor),
+                    limit=limit,
+                )
             if isinstance(response, Error):
                 raise VolumeAPIError._from_error(response)
             return make_async_paginated_list(response, mapper=cls, fetch_next=fetch_page)
@@ -580,7 +583,8 @@ class SyncVolumeInstance:
                 stacklevel=2,
             )
 
-        response = create_volume_sync(client=client, body=volume)
+        with VolumeAPIError._raised_for_status():
+            response = create_volume_sync(client=client, body=volume)
         if isinstance(response, Error):
             raise VolumeAPIError._from_error(response)
         return cls(response)
@@ -599,7 +603,8 @@ class SyncVolumeInstance:
             VolumeAPIError: When the volume does not exist (``status_code``
                 404) or the API rejects the request.
         """
-        response = get_volume_sync(volume_name=volume_name, client=client)
+        with VolumeAPIError._raised_for_status():
+            response = get_volume_sync(volume_name=volume_name, client=client)
         if isinstance(response, Error):
             raise VolumeAPIError._from_error(response)
         return cls(response)
@@ -637,11 +642,12 @@ class SyncVolumeInstance:
         """
 
         def fetch_page(page_cursor: str | None):
-            response = list_volumes_sync(
-                client=client,
-                cursor=normalize_cursor(page_cursor),
-                limit=limit,
-            )
+            with VolumeAPIError._raised_for_status():
+                response = list_volumes_sync(
+                    client=client,
+                    cursor=normalize_cursor(page_cursor),
+                    limit=limit,
+                )
             if isinstance(response, Error):
                 raise VolumeAPIError._from_error(response)
             return make_paginated_list(response, mapper=cls, fetch_next=fetch_page)

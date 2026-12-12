@@ -64,14 +64,12 @@ def _parse_response(*, client: Client, response: httpx.Response) -> DriveList | 
         return response_200
 
     if response.status_code == 401:
-        response_401 = Error.from_dict(response.json())
-
+        response_401 = errors.parse_error(response, Error.from_dict)
         errors.retain_response(response_401, response)
         return response_401
 
     if response.status_code == 403:
-        response_403 = Error.from_dict(response.json())
-
+        response_403 = errors.parse_error(response, Error.from_dict)
         errors.retain_response(response_403, response)
         return response_403
 

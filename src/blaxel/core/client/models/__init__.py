@@ -231,6 +231,7 @@ from .preview_token_metadata import PreviewTokenMetadata
 from .preview_token_spec import PreviewTokenSpec
 from .private_location import PrivateLocation
 from .proxy_config import ProxyConfig
+from .proxy_standby import ProxyStandby
 from .proxy_target import ProxyTarget
 from .proxy_target_body import ProxyTargetBody
 from .proxy_target_headers import ProxyTargetHeaders
@@ -282,6 +283,7 @@ from .sandbox_snapshot_spec_generation import SandboxSnapshotSpecGeneration
 from .sandbox_spec import SandboxSpec
 from .sandbox_state import SandboxState
 from .secret import Secret
+from .secret_status import SecretStatus
 from .share_custom_domain_body import ShareCustomDomainBody
 from .share_image_body import ShareImageBody
 from .sso_domain import SSODomain
@@ -554,6 +556,7 @@ __all__ = (
     "PreviewTokenSpec",
     "PrivateLocation",
     "ProxyConfig",
+    "ProxyStandby",
     "ProxyTarget",
     "ProxyTargetBody",
     "ProxyTargetHeaders",
@@ -605,6 +608,7 @@ __all__ = (
     "SandboxSpec",
     "SandboxState",
     "Secret",
+    "SecretStatus",
     "ShareCustomDomainBody",
     "ShareImageBody",
     "SSODomain",

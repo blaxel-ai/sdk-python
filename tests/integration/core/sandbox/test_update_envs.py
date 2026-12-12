@@ -68,6 +68,12 @@ class TestUpdateEnvs:
             }
         )
         TestUpdateEnvs.created_sandboxes.append(name)
+        # Creation can return before the first process can run. Verify the
+        # original environment before an update can trigger a reboot.
+        before = await self._echo(name, {"CHANGE": "before", "DROP": "dropped"})
+        assert "CHANGE=before" in before.splitlines()
+        assert "DROP=dropped" in before.splitlines()
+
         updated = await SandboxInstance.update_envs(
             name, {"CHANGE": "after", "DROP": None, "ADDED": "new"}
         )
@@ -97,6 +103,8 @@ class TestUpdateEnvs:
             }
         )
         TestUpdateEnvs.created_sandboxes.append(name)
+        before = await self._echo(name, {"PLAIN": "plain"})
+        assert "PLAIN=plain" in before.splitlines()
 
         updated = await SandboxInstance.update_envs(
             name, [{"name": "API_KEY", "value": "s3cr3t-value", "secret": True}]

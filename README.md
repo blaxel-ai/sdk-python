@@ -214,6 +214,20 @@ custom_preview = await sandbox.previews.create_if_not_exists({
 })
 ```
 
+`create_if_not_exists()` returns an existing preview unchanged. To change it, call
+`update()` with a full preview. The `spec` you pass replaces the stored one, so
+start from the current spec:
+
+```python
+current = await sandbox.previews.get("custom-app-preview")
+spec = current.spec.to_dict()
+spec["responseHeaders"] = {
+    **spec.get("responseHeaders", {}),
+    "Access-Control-Allow-Origin": "https://app.example.com",
+}
+await sandbox.previews.update({"metadata": {"name": "custom-app-preview"}, "spec": spec})
+```
+
 #### Process execution
 
 Execute and manage processes in your sandbox:
@@ -428,6 +442,32 @@ async def main():
 
     # Delete volume (using instance)
     await volume.delete()
+
+if __name__ == "__main__":
+    asyncio.run(main())
+```
+
+#### Proxy secrets
+
+Workspace secrets are write-only values the egress proxy substitutes for `{{SECRET:name}}` references in a sandbox's routing. Each secret only resolves toward its `destinations` (at least one host, optionally followed by a path glob); the value is never returned by the API:
+
+```python
+import asyncio
+from blaxel.core import SecretInstance
+
+async def main():
+    # Create the secret, or store a new version if it already exists
+    secret = await SecretInstance.set(
+        "stripe-key", "sk_live_...", destinations=["api.stripe.com", "api.example.com/v1/*"]
+    )
+    print(secret.name, secret.destinations, secret.status)  # status: PENDING until every region has it
+
+    # List secrets (names, destinations, delivery status and timestamps only)
+    for listed in await SecretInstance.list():
+        print(listed.name, listed.destinations, listed.updated_at)
+
+    # Delete the secret and all of its versions
+    await SecretInstance.delete("stripe-key")
 
 if __name__ == "__main__":
     asyncio.run(main())

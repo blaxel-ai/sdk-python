@@ -14,7 +14,7 @@ import httpx
 import pytest
 
 from blaxel.core.client.client import client as api_client
-from blaxel.core.client.errors import UnexpectedStatus
+from blaxel.core.client.errors import QuotaExceededError, RateLimitError, UnexpectedStatus
 from blaxel.core.client.models import DeleteDriveResponse200
 from blaxel.core.drive import drive as drive_module
 from blaxel.core.drive.drive import DriveAPIError, DriveInstance, SyncDriveInstance
@@ -160,6 +160,7 @@ async def test_drive_status_the_client_does_not_declare_keeps_its_cause(serve):
         await DriveInstance.create({"name": "data", "region": "us-pdx-1"})
 
     assert isinstance(error.value.__cause__, UnexpectedStatus)
+    # Older bodies carry only the message in error; it stays the code.
     assert error.value.code == DRIVE_MESSAGES[409]
 
 
@@ -271,7 +272,8 @@ def test_sync_deleting_an_attached_volume_raises_volume_api_error(serve):
 
 
 def assert_contract_fields(error: BlaxelError) -> None:
-    assert error.error_code == "AUTHENTICATION_REQUIRED"
+    # The registered code wins over the legacy message, as on SandboxAPIError.
+    assert error.code == "AUTHENTICATION_REQUIRED"
     assert error.message == "Unauthorized"
     assert error.action == AUTHENTICATION_REQUIRED["action"]
     assert error.do_not == AUTHENTICATION_REQUIRED["do_not"]
@@ -292,9 +294,7 @@ async def test_drive_error_carries_the_error_contract_fields(serve):
         await DriveInstance.get("data")
 
     assert_contract_fields(error.value)
-    # The legacy attributes keep their meaning.
     assert error.value.status_code == 401
-    assert error.value.code == "Unauthorized"
 
 
 @pytest.mark.asyncio
@@ -308,4 +308,57 @@ async def test_volume_error_from_an_undeclared_status_carries_the_contract_field
 
     assert_contract_fields(error.value)
     assert error.value.status_code == 400
-    assert error.value.code == "Unauthorized"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("code", "expected"),
+    [("RATE_LIMIT_EXCEEDED", RateLimitError), ("QUOTA_EXCEEDED", QuotaExceededError)],
+)
+async def test_a_429_keeps_its_rate_limit_or_quota_error(serve, code, expected):
+    # Callers retry on RateLimitError and stop on QuotaExceededError; both are
+    # BlaxelError, so converting them would only lose that distinction.
+    serve(lambda request: (429, {"error": "Too many requests", "code": 429, "error_code": code}))
+
+    with pytest.raises(expected):
+        await DriveInstance.get("data")
+    with pytest.raises(expected):
+        SyncVolumeInstance.update("data", {"size": 4096})
+
+
+@pytest.mark.asyncio
+async def test_a_non_json_error_body_raises_the_typed_error(serve, monkeypatch):
+    # An edge or proxy can answer a declared status with an HTML page.
+    def respond(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(403, text="<html>Forbidden</html>", request=request)
+
+    transport = httpx.MockTransport(respond)
+    async_http = httpx.AsyncClient(base_url="https://api.blaxel.test", transport=transport)
+    sync_http = httpx.Client(base_url="https://api.blaxel.test", transport=transport)
+    monkeypatch.setattr(type(api_client), "get_async_httpx_client", lambda self: async_http)
+    monkeypatch.setattr(type(api_client), "get_httpx_client", lambda self: sync_http)
+
+    with pytest.raises(DriveAPIError) as drive_error:
+        await DriveInstance.get("data")
+    with pytest.raises(VolumeAPIError) as volume_error:
+        SyncVolumeInstance.get("data")
+
+    for error in (drive_error.value, volume_error.value):
+        assert error.status_code == 403
+        assert isinstance(error.__cause__, UnexpectedStatus)
+
+
+@pytest.mark.parametrize("operation", ["create", "get", "list"])
+def test_volume_reads_and_create_raise_volume_api_error_for_undeclared_statuses(serve, operation):
+    serve(lambda request: (503, {"error": "Service unavailable", "code": 503}))
+
+    with pytest.raises(VolumeAPIError, match="Service unavailable") as error:
+        if operation == "create":
+            SyncVolumeInstance.create({"name": "data", "size": 1024})
+        elif operation == "get":
+            SyncVolumeInstance.get("data")
+        else:
+            SyncVolumeInstance.list()
+
+    assert error.value.status_code == 503
+    assert isinstance(error.value.__cause__, UnexpectedStatus)
