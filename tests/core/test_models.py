@@ -1,5 +1,6 @@
 """Tests for models functionality."""
 
+import asyncio
 from http import HTTPStatus
 from unittest.mock import AsyncMock, patch
 
@@ -122,6 +123,40 @@ async def test_mk3_falls_back_to_the_run_route_while_the_gateway_is_down(setting
     assert get.await_count == 2
     assert await bl_model("chat").get_parameters() == ("https://gateway.example", "openai", "chat")
     assert get.await_count == 2
+
+
+@pytest.mark.asyncio
+@patch("blaxel.core.models.settings")
+async def test_an_older_gateway_check_does_not_overwrite_a_newer_fallback(settings, monkeypatch):
+    """Two lookups finish out of order: the later fallback stays cached, not the older success."""
+    monkeypatch.setattr(BLModel, "models", {})
+    settings.run_url = "https://run.blaxel.dev"
+    settings.auth.workspace_name = "ws"
+    metadata = AsyncMock(return_value=_mk3_model("https://gateway.example/"))
+    monkeypatch.setattr(BLModel, "_get_model_metadata", metadata)
+    clock = [1000.0]
+    monkeypatch.setattr("blaxel.core.models.time.monotonic", lambda: clock[0])
+    slow_up_may_finish = asyncio.Event()
+
+    async def check(self, gateway):
+        if check.calls == 0:  # the first lookup sees the gateway up, but answers last
+            check.calls += 1
+            await slow_up_may_finish.wait()
+            return False
+        return True  # the second lookup, started later, sees it down
+
+    check.calls = 0
+    monkeypatch.setattr(BLModel, "_gateway_is_unavailable", check)
+
+    slow = asyncio.create_task(bl_model("chat").get_parameters())
+    await asyncio.sleep(0)
+    clock[0] += 1
+    run_route = ("https://run.blaxel.dev/ws/models/chat", "openai", "gpt-4o-mini")
+    assert await bl_model("chat").get_parameters() == run_route
+    clock[0] += 1
+    slow_up_may_finish.set()
+    assert await slow == run_route
+    assert await bl_model("chat").get_parameters() == run_route
 
 
 @pytest.mark.parametrize(

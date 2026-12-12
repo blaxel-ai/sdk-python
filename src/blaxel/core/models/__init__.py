@@ -40,7 +40,7 @@ def _is_workload_unavailable(response: httpx.Response) -> bool:
 
 
 class BLModel:
-    # (env, workspace, model name) -> (parameters, monotonic expiry or None for no expiry)
+    # (env, workspace, model name) -> (parameters, monotonic expiry or None, monotonic stored_at)
     models = {}
 
     def __init__(self, model_name, **kwargs):
@@ -50,8 +50,9 @@ class BLModel:
     async def get_parameters(self) -> tuple[str, str, str]:
         workspace = settings.auth.workspace_name
         key = (settings.env, workspace, self.model_name)
+        started = time.monotonic()
         cached = self.models.get(key)
-        if cached and (cached[1] is None or cached[1] > time.monotonic()):
+        if cached and (cached[1] is None or cached[1] > started):
             # We get the headers in case we need to refresh the token
             settings.auth.get_headers()
             return cached[0]
@@ -85,7 +86,12 @@ class BLModel:
                 # The shared gateway speaks OpenAI and routes by the workspace
                 # model name, not by the underlying provider's model ID.
                 parameters = (gateway, "openai", self.model_name)
-        self.models[key] = (parameters, expires_at)
+        # A concurrent call that started later may already have stored a newer answer
+        # (for example a fallback after the gateway went down): never overwrite it.
+        current = self.models.get(key)
+        if current and current[2] > started:
+            return current[0]
+        self.models[key] = (parameters, expires_at, time.monotonic())
         return parameters
 
     async def _gateway_is_unavailable(self, gateway: str) -> bool:
