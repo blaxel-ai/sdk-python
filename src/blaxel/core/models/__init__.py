@@ -108,7 +108,8 @@ class BLModel:
             cached = Model.from_dict(cache_data)
             # A local .cache.yaml must never choose where credentials are sent.
             # Only the API can supply a direct gateway URL.
-            if cached.spec.runtime and cached.spec.runtime.generation != ModelRuntimeGeneration.MK3:
+            runtime = cached.spec.runtime if cached.spec else None
+            if runtime and runtime.generation != ModelRuntimeGeneration.MK3:
                 return cached
 
         response = await get_model.asyncio_detailed(client=client, model_name=self.model_name)

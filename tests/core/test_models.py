@@ -55,6 +55,18 @@ async def test_mk3_routes_by_workspace_and_model_alias(get_model, cache, setting
     assert check.await_count == 2
 
 
+@pytest.mark.asyncio
+@patch("blaxel.core.models.find_from_cache")
+@patch("blaxel.core.models.get_model.asyncio_detailed")
+async def test_cached_model_with_empty_spec_loads_from_the_api(get_model, cache):
+    """A .cache.yaml entry with an empty spec falls through to the API."""
+    cache.return_value = {"metadata": {"name": "chat"}, "spec": {}}
+    model = Model.from_dict({"metadata": {"name": "chat"}, "spec": {"runtime": {"type": "openai"}}})
+    get_model.return_value = Response(HTTPStatus.OK, b"", {}, model)
+    assert await bl_model("chat")._get_model_metadata() is model
+    assert get_model.await_count == 1
+
+
 def _mk3_model(url):
     metadata = {"name": "chat"}
     if url is not None:
