@@ -442,6 +442,20 @@ def is_blaxel_error(
     return err.code == code if isinstance(code, str | int) else err.code in code
 
 
+def _error_status_code(error: Any) -> int | None:
+    """HTTP status of a modeled ``Error`` returned by the generated client.
+
+    The control plane now sends ``code`` as a string error code (for example
+    ``"RESOURCE_NOT_FOUND"``) on some errors and as the HTTP status on others,
+    so prefer an integer ``code`` and otherwise read the retained response.
+    """
+    code = getattr(error, "code", None)
+    if isinstance(code, int) and not isinstance(code, bool):
+        return code
+    response = getattr(error, "_response", None)
+    return response.status_code if isinstance(response, httpx.Response) else None
+
+
 class _APIError(BlaxelError):
     """Shared implementation for resource wrappers, retaining their old constructors."""
 

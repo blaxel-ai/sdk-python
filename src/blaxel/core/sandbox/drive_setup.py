@@ -392,10 +392,17 @@ class _AsyncDriveSetup(_Entries):
                 try:
                     await DriveInstance.delete(str(entry.name))  # pyright: ignore[reportCallIssue]
                     entry.exists = False
-                except Exception:
-                    pass  # Reported through SandboxDriveSetupError.created_drives.
+                except Exception as error:
+                    # Already gone counts as deleted; others are reported through
+                    # SandboxDriveSetupError.created_drives.
+                    entry.exists = not _is_drive_not_found(error)
 
         await asyncio.gather(*(delete(entry) for entry in self._to_delete(mounted_names)))
+
+
+def _is_drive_not_found(error: Exception) -> bool:
+    """Whether a drive delete failed because the drive no longer exists (HTTP 404)."""
+    return isinstance(error, DriveAPIError) and error.status_code == 404
 
 
 def _copy_outcome(source: Future, target: Future) -> None:
@@ -574,8 +581,8 @@ class _SyncDriveSetup(_Entries):
             try:
                 SyncDriveInstance.delete(str(entry.name))  # pyright: ignore[reportCallIssue]
                 entry.exists = False
-            except Exception:
-                pass
+            except Exception as error:
+                entry.exists = not _is_drive_not_found(error)
 
         to_delete = self._to_delete(mounted_names)
         if to_delete:

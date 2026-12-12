@@ -112,14 +112,26 @@ def error_json(response: httpx.Response) -> Any:
     raise from_response(response.status_code, response.content, response.headers, response=response)
 
 
-def parse_error(response: httpx.Response, from_dict: Callable[[Any], _ParsedError]) -> _ParsedError:
+def parse_error(
+    response: httpx.Response, from_dict: Callable[[Any], _ParsedError | None]
+) -> _ParsedError:
+    """Modeled error of a declared error status.
+
+    A body that does not parse into the model (non-JSON, missing required
+    fields, or an empty object, which ``from_dict`` turns into ``None``)
+    raises the typed error for the status, so an error is never returned as
+    ``None``.
+    """
     body = error_json(response)
     try:
-        return from_dict(body)
+        parsed = from_dict(body)
     except (KeyError, TypeError, ValueError, AttributeError):
+        parsed = None
+    if parsed is None:
         raise from_response(
             response.status_code, response.content, response.headers, response=response
-        ) from None
+        )
+    return parsed
 
 
 class UnexpectedStatus(BlaxelError):
