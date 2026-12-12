@@ -158,7 +158,7 @@ class TestSecretsReplacementValidation:
         assert response["json"]["api_key"] == "tok_live_abc123"
         assert response["json"]["mixed"] == "hello-BETA-world"
 
-    async def test_does_not_resolve_secrets_from_different_route_in_user_headers(self):
+    async def test_blocks_a_user_header_with_a_secret_from_another_route(self):
         result = await self.sandbox.process.exec(
             {
                 "command": (
@@ -169,5 +169,9 @@ class TestSecretsReplacementValidation:
             }
         )
         assert result.exit_code == 0
-        headers = lowercase_keys(parse_json_output(result.logs)["headers"])
-        assert headers["x-wrong-route"] == "{{SECRET:other-key}}"
+        # The proxy rejects this request before it reaches the echo server.
+        response = parse_json_output(result.logs)
+        assert "headers" not in response
+        assert response["error"]["reason"] == "secret_unresolved"
+        assert response["error"]["secret"] == "other-key"
+        assert "other-value-999" not in result.logs

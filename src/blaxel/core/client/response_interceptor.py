@@ -8,6 +8,8 @@ import logging
 
 import httpx
 
+from blaxel.core.errors import _decode_error_body, _is_edge_block
+
 logger = logging.getLogger(__name__)
 
 DOCUMENTATION_URL = "For more information on authentication, visit: https://docs.blaxel.ai/sdk-reference/introduction#how-authentication-works"
@@ -26,6 +28,8 @@ def authentication_error_interceptor_sync(response: httpx.Response) -> None:
         # Read the response body if not already read
         response.read()
         body_text = response.text
+        if _is_edge_block(_decode_error_body(response.content), response.headers):
+            return
 
         # Try to parse as JSON
         try:
@@ -65,6 +69,8 @@ async def authentication_error_interceptor_async(
         # Read the response body if not already read
         await response.aread()
         body_text = response.text
+        if _is_edge_block(_decode_error_body(response.content), response.headers):
+            return
 
         # Try to parse as JSON
         try:

@@ -10,6 +10,8 @@ from blaxel.core import (
     SyncSandboxInstance,
     is_blaxel_error,
 )
+from blaxel.core.client import client
+from blaxel.core.client.api.images import get_image
 from tests.helpers import default_image, default_labels, default_region, unique_name
 
 
@@ -40,6 +42,17 @@ class TestTypedErrors:
         assert isinstance(error.body, dict)
         assert error.message == str(error)
         print(f"live error: status={error.status} code={error.code} request_id={error.request_id}")
+
+    async def test_missing_image_is_not_a_gateway_404(self):
+        with pytest.raises(BlaxelError) as caught:
+            await get_image.asyncio_detailed("sandbox", unique_name("missing-image"), client=client)
+        error = caught.value
+        self.check_response(error, 404)
+        assert error.code == "RESOURCE_NOT_FOUND"
+        assert error.retryable is False
+        assert error.origin is None
+        assert error.response.headers["x-blaxel-error-code"] == error.code
+        assert "x-blaxel-source" not in error.response.headers
 
     @pytest.mark.parametrize("sync", [False, True])
     async def test_missing_sandbox(self, sync):
