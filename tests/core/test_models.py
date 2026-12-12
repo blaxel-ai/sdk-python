@@ -3,8 +3,10 @@
 from http import HTTPStatus
 from unittest.mock import AsyncMock, patch
 
+import httpx
 import pytest
 
+from blaxel.core import models as models_module
 from blaxel.core.client.models import Model
 from blaxel.core.client.types import Response
 from blaxel.core.models import BLModel, bl_model
@@ -18,6 +20,14 @@ async def test_bl_model_creation():
     assert isinstance(model.kwargs, dict)
 
 
+def _gateway_answer(status, body=None, headers=None):
+    request = httpx.Request("GET", "https://gateway.example/v1/models")
+    return httpx.Response(status, json=body or {}, headers=headers or {}, request=request)
+
+
+WORKLOAD_DOWN_BODY = {"error": {"code": "WORKLOAD_UNAVAILABLE", "status": 404}}
+
+
 @pytest.mark.asyncio
 @patch("blaxel.core.models.settings")
 @patch("blaxel.core.models.find_from_cache")
@@ -25,6 +35,8 @@ async def test_bl_model_creation():
 async def test_mk3_routes_by_workspace_and_model_alias(get_model, cache, settings, monkeypatch):
     """The framework sends credentials to the workspace gateway, not a locally cached URL."""
     monkeypatch.setattr(BLModel, "models", {})
+    check = AsyncMock(return_value=False)
+    monkeypatch.setattr(BLModel, "_gateway_is_unavailable", check)
     runtime = {"generation": "mk3", "type": "anthropic", "model": "provider-model"}
     cache.return_value = {
         "metadata": {"name": "chat", "url": "https://untrusted.example"},
@@ -40,19 +52,89 @@ async def test_mk3_routes_by_workspace_and_model_alias(get_model, cache, setting
         assert await bl_model("chat").get_parameters() == (gateway, "openai", "chat")
         assert await bl_model("chat").get_parameters() == (gateway, "openai", "chat")
     assert get_model.await_count == 2
+    assert check.await_count == 2
 
 
-@pytest.mark.asyncio
-@pytest.mark.parametrize("url", [None, "", "http://insecure.example"])
-async def test_mk3_requires_a_secure_gateway_url(url, monkeypatch):
-    monkeypatch.setattr(BLModel, "models", {})
+def _mk3_model(url):
     metadata = {"name": "chat"}
     if url is not None:
         metadata["url"] = url
-    model = Model.from_dict({"metadata": metadata, "spec": {"runtime": {"generation": "mk3"}}})
-    monkeypatch.setattr(BLModel, "_get_model_metadata", AsyncMock(return_value=model))
-    with pytest.raises(ValueError, match="gateway URL"):
-        await bl_model("chat").get_parameters()
+    runtime = {"generation": "mk3", "type": "openai", "model": "gpt-4o-mini"}
+    return Model.from_dict({"metadata": metadata, "spec": {"runtime": runtime}})
+
+
+@pytest.mark.asyncio
+@patch("blaxel.core.models.settings")
+@pytest.mark.parametrize("url", [None, "", "http://insecure.example"])
+async def test_mk3_without_a_secure_gateway_url_uses_the_run_route(settings, url, monkeypatch):
+    """No usable gateway URL: fall back to the run route, never send credentials over HTTP."""
+    monkeypatch.setattr(BLModel, "models", {})
+    settings.run_url = "https://run.blaxel.dev"
+    settings.auth.workspace_name = "ws"
+    monkeypatch.setattr(BLModel, "_get_model_metadata", AsyncMock(return_value=_mk3_model(url)))
+    check = AsyncMock()
+    monkeypatch.setattr(BLModel, "_gateway_is_unavailable", check)
+    assert await bl_model("chat").get_parameters() == (
+        "https://run.blaxel.dev/ws/models/chat",
+        "openai",
+        "gpt-4o-mini",
+    )
+    check.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@patch("blaxel.core.models.settings")
+async def test_mk3_falls_back_to_the_run_route_while_the_gateway_is_down(settings, monkeypatch):
+    """404 WORKLOAD_UNAVAILABLE from the gateway: use the run route, check again after a while."""
+    monkeypatch.setattr(BLModel, "models", {})
+    settings.run_url = "https://run.blaxel.dev"
+    settings.auth.workspace_name = "ws"
+    metadata = AsyncMock(return_value=_mk3_model("https://gateway.example/"))
+    monkeypatch.setattr(BLModel, "_get_model_metadata", metadata)
+    get = AsyncMock(return_value=_gateway_answer(404, WORKLOAD_DOWN_BODY))
+    monkeypatch.setattr(httpx.AsyncClient, "get", get)
+    clock = [1000.0]
+    monkeypatch.setattr("blaxel.core.models.time.monotonic", lambda: clock[0])
+
+    run_route = ("https://run.blaxel.dev/ws/models/chat", "openai", "gpt-4o-mini")
+    assert await bl_model("chat").get_parameters() == run_route
+    assert get.await_args.args[0] == "https://gateway.example/v1/models"
+    # Within the retry window the fallback is reused without another check.
+    assert await bl_model("chat").get_parameters() == run_route
+    assert get.await_count == 1
+
+    # Once the window has passed and the gateway is back, it is used again.
+    clock[0] += models_module.GATEWAY_RETRY_SECONDS + 1
+    get.return_value = _gateway_answer(200, {"data": []})
+    assert await bl_model("chat").get_parameters() == ("https://gateway.example", "openai", "chat")
+    assert get.await_count == 2
+    assert await bl_model("chat").get_parameters() == ("https://gateway.example", "openai", "chat")
+    assert get.await_count == 2
+
+
+@pytest.mark.parametrize(
+    ("answer", "unavailable"),
+    [
+        (_gateway_answer(404, WORKLOAD_DOWN_BODY), True),
+        (_gateway_answer(404, {}, {"x-blaxel-error-code": "WORKLOAD_UNAVAILABLE"}), True),
+        (_gateway_answer(404, {"error": {"code": "RESOURCE_NOT_FOUND"}}), False),
+        (_gateway_answer(503, WORKLOAD_DOWN_BODY), False),
+        (_gateway_answer(401, {"error": {"code": "AUTHENTICATION_REQUIRED"}}), False),
+        (_gateway_answer(200, {"data": []}), False),
+    ],
+)
+def test_only_a_404_workload_unavailable_counts_as_gateway_down(answer, unavailable):
+    assert models_module._is_workload_unavailable(answer) is unavailable
+
+
+@pytest.mark.asyncio
+@patch("blaxel.core.models.settings")
+async def test_gateway_check_network_error_keeps_the_gateway(settings, monkeypatch):
+    """A network error is not proof the gateway is down: keep it so the real error surfaces."""
+    monkeypatch.setattr(
+        httpx.AsyncClient, "get", AsyncMock(side_effect=httpx.ConnectError("refused"))
+    )
+    assert await bl_model("chat")._gateway_is_unavailable("https://gateway.example") is False
 
 
 @pytest.mark.asyncio
