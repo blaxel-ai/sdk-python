@@ -27,7 +27,7 @@ from ..client.pagination import (
 )
 from ..client.types import UNSET, Unset
 from ..common.settings import settings
-from ..errors import _APIError
+from ..errors import _APIError, _error_status_code
 
 
 class DriveAPIError(_APIError):
@@ -325,7 +325,7 @@ class DriveInstance:
 
         response = await create_drive(client=client, body=drive)
         if isinstance(response, Error):
-            status_code = int(response.code) if response.code is not UNSET else None
+            status_code = _error_status_code(response)
             message = response.message if response.message is not UNSET else response.error
             raise DriveAPIError(
                 message, status_code=status_code, code=response.error, error=response
@@ -344,9 +344,10 @@ class DriveInstance:
 
         Raises:
             DriveAPIError: With the server's status code and message, such as
-                404 when the drive does not exist or 401 for an invalid API key.
-            blaxel.core.client.errors.UnexpectedStatus: For other error
-                statuses, such as HTTP 403 when drives are not enabled.
+                404 when the drive does not exist, 401 for an invalid API key
+                or 403 when drives are not enabled.
+            blaxel.core.client.errors.UnexpectedStatus: For error statuses
+                the API does not declare.
         """
         response = await get_drive(drive_name=drive_name, client=client)
         if response is None:
@@ -354,7 +355,7 @@ class DriveInstance:
                 f"Drive '{drive_name}' not found", status_code=404, code="NOT_FOUND"
             )
         if isinstance(response, Error):
-            status_code = int(response.code) if response.code is not UNSET else None
+            status_code = _error_status_code(response)
             message = response.message if response.message is not UNSET else response.error
             raise DriveAPIError(
                 message, status_code=status_code, code=response.error, error=response
@@ -401,7 +402,7 @@ class DriveInstance:
                 limit=limit,
             )
             if isinstance(response, Error):
-                status_code = int(response.code) if response.code is not UNSET else None
+                status_code = _error_status_code(response)
                 message = response.message if response.message is not UNSET else response.error
                 raise DriveAPIError(
                     message, status_code=status_code, code=response.error, error=response
@@ -615,7 +616,7 @@ class SyncDriveInstance:
 
         response = create_drive_sync(client=client, body=drive)
         if isinstance(response, Error):
-            status_code = int(response.code) if response.code is not UNSET else None
+            status_code = _error_status_code(response)
             message = response.message if response.message is not UNSET else response.error
             raise DriveAPIError(
                 message, status_code=status_code, code=response.error, error=response
@@ -634,9 +635,10 @@ class SyncDriveInstance:
 
         Raises:
             DriveAPIError: With the server's status code and message, such as
-                404 when the drive does not exist or 401 for an invalid API key.
-            blaxel.core.client.errors.UnexpectedStatus: For other error
-                statuses, such as HTTP 403 when drives are not enabled.
+                404 when the drive does not exist, 401 for an invalid API key
+                or 403 when drives are not enabled.
+            blaxel.core.client.errors.UnexpectedStatus: For error statuses
+                the API does not declare.
         """
         response = get_drive_sync(drive_name=drive_name, client=client)
         if response is None:
@@ -644,7 +646,7 @@ class SyncDriveInstance:
                 f"Drive '{drive_name}' not found", status_code=404, code="NOT_FOUND"
             )
         if isinstance(response, Error):
-            status_code = int(response.code) if response.code is not UNSET else None
+            status_code = _error_status_code(response)
             message = response.message if response.message is not UNSET else response.error
             raise DriveAPIError(
                 message, status_code=status_code, code=response.error, error=response
@@ -689,7 +691,7 @@ class SyncDriveInstance:
                 limit=limit,
             )
             if isinstance(response, Error):
-                status_code = int(response.code) if response.code is not UNSET else None
+                status_code = _error_status_code(response)
                 message = response.message if response.message is not UNSET else response.error
                 raise DriveAPIError(
                     message, status_code=status_code, code=response.error, error=response
@@ -747,6 +749,14 @@ class SyncDriveInstance:
             raise
 
 
+def _raise_drive_error(response: object) -> None:
+    """Raise ``DriveAPIError`` when the generated client returned an ``Error``."""
+    if isinstance(response, Error):
+        status_code = _error_status_code(response)
+        message = response.error if isinstance(response.message, Unset) else response.message
+        raise DriveAPIError(message, status_code=status_code, code=response.error, error=response)
+
+
 async def _delete_drive_by_name(drive_name: str) -> Drive:
     """Delete a drive by name (async).
 
@@ -761,14 +771,17 @@ async def _delete_drive_by_name(drive_name: str) -> Drive:
     Returns:
         The API answer, a ``DeleteDriveResponse200`` with ``message``,
         ``name`` and ``status`` (``"DELETING"``), despite the ``Drive``
-        annotation. None, without an error, when the drive does not exist
-        (HTTP 404) or the API key is invalid (HTTP 401).
+        annotation.
 
     Raises:
-        blaxel.core.client.errors.UnexpectedStatus: For other error statuses,
-            such as HTTP 403 when drives are not enabled.
+        DriveAPIError: With the server's status code and message, such as
+            404 when the drive does not exist, 401 for an invalid API key or
+            403 when drives are not enabled.
+        blaxel.core.client.errors.UnexpectedStatus: For error statuses the
+            API does not declare.
     """
     response = await delete_drive(drive_name=drive_name, client=client)
+    _raise_drive_error(response)
     return response
 
 
@@ -786,14 +799,17 @@ def _delete_drive_by_name_sync(drive_name: str) -> Drive:
     Returns:
         The API answer, a ``DeleteDriveResponse200`` with ``message``,
         ``name`` and ``status`` (``"DELETING"``), despite the ``Drive``
-        annotation. None, without an error, when the drive does not exist
-        (HTTP 404) or the API key is invalid (HTTP 401).
+        annotation.
 
     Raises:
-        blaxel.core.client.errors.UnexpectedStatus: For other error statuses,
-            such as HTTP 403 when drives are not enabled.
+        DriveAPIError: With the server's status code and message, such as
+            404 when the drive does not exist, 401 for an invalid API key or
+            403 when drives are not enabled.
+        blaxel.core.client.errors.UnexpectedStatus: For error statuses the
+            API does not declare.
     """
     response = delete_drive_sync(drive_name=drive_name, client=client)
+    _raise_drive_error(response)
     return response
 
 
@@ -898,7 +914,7 @@ async def _update_drive_by_name(
 
     response = await update_drive(drive_name=drive_name, client=client, body=body)
     if isinstance(response, Error):
-        status_code = int(response.code) if response.code is not UNSET else None
+        status_code = _error_status_code(response)
         message = response.message if response.message is not UNSET else response.error
         raise DriveAPIError(message, status_code=status_code, code=response.error, error=response)
     # This is for safe update
@@ -1007,7 +1023,7 @@ def _update_drive_by_name_sync(
 
     response = update_drive_sync(drive_name=drive_name, client=client, body=body)
     if isinstance(response, Error):
-        status_code = int(response.code) if response.code is not UNSET else None
+        status_code = _error_status_code(response)
         message = response.message if response.message is not UNSET else response.error
         raise DriveAPIError(message, status_code=status_code, code=response.error, error=response)
     # This is for safe update

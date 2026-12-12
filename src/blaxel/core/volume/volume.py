@@ -26,7 +26,7 @@ from ..client.pagination import (
 )
 from ..client.types import UNSET
 from ..common.settings import settings
-from ..errors import _APIError
+from ..errors import _APIError, _error_status_code
 
 
 class VolumeAPIError(_APIError):
@@ -319,7 +319,7 @@ class VolumeInstance:
 
         response = await create_volume(client=client, body=volume)
         if isinstance(response, Error):
-            status_code = int(response.code) if response.code is not UNSET else None
+            status_code = _error_status_code(response)
             message = response.message if response.message is not UNSET else response.error
             raise VolumeAPIError(
                 message, status_code=status_code, code=response.error, error=response
@@ -342,7 +342,7 @@ class VolumeInstance:
         """
         response = await get_volume(volume_name=volume_name, client=client)
         if isinstance(response, Error):
-            status_code = int(response.code) if response.code is not UNSET else None
+            status_code = _error_status_code(response)
             message = response.message if response.message is not UNSET else response.error
             raise VolumeAPIError(
                 message, status_code=status_code, code=response.error, error=response
@@ -388,7 +388,7 @@ class VolumeInstance:
                 limit=limit,
             )
             if isinstance(response, Error):
-                status_code = int(response.code) if response.code is not UNSET else None
+                status_code = _error_status_code(response)
                 message = response.message if response.message is not UNSET else response.error
                 raise VolumeAPIError(
                     message, status_code=status_code, code=response.error, error=response
@@ -594,7 +594,7 @@ class SyncVolumeInstance:
 
         response = create_volume_sync(client=client, body=volume)
         if isinstance(response, Error):
-            status_code = int(response.code) if response.code is not UNSET else None
+            status_code = _error_status_code(response)
             message = response.message if response.message is not UNSET else response.error
             raise VolumeAPIError(
                 message, status_code=status_code, code=response.error, error=response
@@ -617,7 +617,7 @@ class SyncVolumeInstance:
         """
         response = get_volume_sync(volume_name=volume_name, client=client)
         if isinstance(response, Error):
-            status_code = int(response.code) if response.code is not UNSET else None
+            status_code = _error_status_code(response)
             message = response.message if response.message is not UNSET else response.error
             raise VolumeAPIError(
                 message, status_code=status_code, code=response.error, error=response
@@ -663,7 +663,7 @@ class SyncVolumeInstance:
                 limit=limit,
             )
             if isinstance(response, Error):
-                status_code = int(response.code) if response.code is not UNSET else None
+                status_code = _error_status_code(response)
                 message = response.message if response.message is not UNSET else response.error
                 raise VolumeAPIError(
                     message, status_code=status_code, code=response.error, error=response
@@ -739,7 +739,7 @@ async def _delete_volume_by_name(volume_name: str) -> Volume:
     """
     response = await delete_volume(volume_name=volume_name, client=client)
     if isinstance(response, Error):
-        status_code = int(response.code) if response.code is not UNSET else None
+        status_code = _error_status_code(response)
         message = response.message if response.message is not UNSET else response.error
         raise VolumeAPIError(message, status_code=status_code, code=response.error, error=response)
     if response is None:
@@ -770,7 +770,7 @@ def _delete_volume_by_name_sync(volume_name: str) -> Volume:
     """
     response = delete_volume_sync(volume_name=volume_name, client=client)
     if isinstance(response, Error):
-        status_code = int(response.code) if response.code is not UNSET else None
+        status_code = _error_status_code(response)
         message = response.message if response.message is not UNSET else response.error
         raise VolumeAPIError(message, status_code=status_code, code=response.error, error=response)
     if response is None:
@@ -877,7 +877,7 @@ async def _update_volume_by_name(
 
     response = await update_volume(volume_name=volume_name, client=client, body=body)
     if isinstance(response, Error):
-        status_code = int(response.code) if response.code is not UNSET else None
+        status_code = _error_status_code(response)
         message = response.message if response.message is not UNSET else response.error
         raise VolumeAPIError(message, status_code=status_code, code=response.error, error=response)
     # This is for safe update
@@ -984,7 +984,7 @@ def _update_volume_by_name_sync(
 
     response = update_volume_sync(volume_name=volume_name, client=client, body=body)
     if isinstance(response, Error):
-        status_code = int(response.code) if response.code is not UNSET else None
+        status_code = _error_status_code(response)
         message = response.message if response.message is not UNSET else response.error
         raise VolumeAPIError(message, status_code=status_code, code=response.error, error=response)
     # This is for safe update
