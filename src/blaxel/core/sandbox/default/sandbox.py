@@ -601,23 +601,8 @@ def _unwrap_response(response, action: str, *, allow_none: bool = False):
 
 
 def _api_error(response: Error) -> SandboxAPIError:
-    """SandboxAPIError for an error body.
-
-    `code` holds the HTTP status on most /v0 bodies, so the registered code is
-    `error_code` when the API sends one. An edge block (REQUEST_BLOCKED) puts its
-    code at the top level and its details in an `error` object; older bodies only
-    have the message in `error`, kept as the code.
-    """
-    nested = response.error if isinstance(response.error, dict) else {}
-    legacy = response.error if isinstance(response.error, str) else None
-    status_code = response.code if isinstance(response.code, int) else None
-    if status_code is None and isinstance(nested.get("status"), int):
-        status_code = nested["status"]
-    message = response.message if response.message is not UNSET else None
-    if not isinstance(message, str) or not message:
-        message = nested.get("message") if isinstance(nested.get("message"), str) else legacy
-    code = _body_code(response.to_dict()) or legacy or None
-    return SandboxAPIError(message, status_code=status_code, code=code, error=response)
+    """SandboxAPIError for an error body; see ``_APIError._from_error``."""
+    return SandboxAPIError._from_error(response)
 
 
 def _create_body(sandbox: Sandbox) -> Union[Sandbox, Dict[str, Any]]:

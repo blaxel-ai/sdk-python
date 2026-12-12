@@ -3,7 +3,8 @@
 import json
 import math
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from email.utils import format_datetime, parsedate_to_datetime
 from typing import Any, Literal, TypedDict, TypeGuard, TypeVar, Union, overload
@@ -478,6 +479,61 @@ class _APIError(BlaxelError):
         # This field already existed on resource wrappers, including None.
         # Wire metadata must not replace the caller's legacy value.
         self.code = code
+
+    @classmethod
+    def _from_error(cls: type["APIErrorT"], error: Any) -> "APIErrorT":
+        """Build the error from an ``Error`` model the generated client returned.
+
+        ``code`` holds the HTTP status on most /v0 bodies, so the registered code
+        is ``error_code`` when the API sends one. An edge block (REQUEST_BLOCKED)
+        puts its details in an ``error`` object; older bodies only have the
+        message in ``error``, kept as the code.
+        """
+        nested = error.error if isinstance(error.error, dict) else {}
+        legacy = error.error if isinstance(error.error, str) else None
+        status_code = _error_status_code(error)
+        if status_code is None and isinstance(nested.get("status"), int):
+            status_code = nested["status"]
+        message = error.message if isinstance(error.message, str) and error.message else None
+        if message is None:
+            message = nested.get("message") if isinstance(nested.get("message"), str) else legacy
+        code = _body_code(error.to_dict()) or legacy or None
+        return cls(message or "", status_code=status_code, code=code, error=error)
+
+    @classmethod
+    def _from_status(cls: type["APIErrorT"], exc: BlaxelError) -> "APIErrorT":
+        """Build the error from the client's ``UnexpectedStatus``, keeping the API's message."""
+        body = exc.body
+        legacy = body.get("error") if isinstance(body, dict) else None
+        legacy = legacy if isinstance(legacy, str) and legacy else None
+        message = _body_text(body, "message") or legacy or str(exc)
+        return cls(
+            message,
+            status_code=exc.status,
+            code=_body_code(body) or legacy,
+            body=body,
+            response=exc.response,
+        )
+
+    @classmethod
+    @contextmanager
+    def _raised_for_status(cls) -> Iterator[None]:
+        """Re-raise the client's ``UnexpectedStatus`` as this error, chained to it.
+
+        A 429 keeps its ``RateLimitError`` or ``QuotaExceededError`` (both
+        ``BlaxelError``), so ``except RateLimitError`` retry loops still match.
+        """
+        from .client.errors import QuotaExceededError, RateLimitError, UnexpectedStatus
+
+        try:
+            yield
+        except (RateLimitError, QuotaExceededError):
+            raise
+        except UnexpectedStatus as exc:
+            raise cls._from_status(exc) from exc
+
+
+APIErrorT = TypeVar("APIErrorT", bound=_APIError)
 
 
 __all__ = [
