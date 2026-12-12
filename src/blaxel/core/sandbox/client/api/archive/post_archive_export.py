@@ -48,19 +48,19 @@ def _parse_response(
         return response_202
 
     if response.status_code == 400:
-        response_400 = ErrorResponse.from_dict(response.json())
+        response_400 = errors.parse_error(response, ErrorResponse.from_dict)
 
         errors.retain_response(response_400, response)
         return response_400
 
     if response.status_code == 409:
-        response_409 = ErrorResponse.from_dict(response.json())
+        response_409 = errors.parse_error(response, ErrorResponse.from_dict)
 
         errors.retain_response(response_409, response)
         return response_409
 
     if response.status_code == 500:
-        response_500 = ErrorResponse.from_dict(response.json())
+        response_500 = errors.parse_error(response, ErrorResponse.from_dict)
 
         errors.retain_response(response_500, response)
         return response_500
