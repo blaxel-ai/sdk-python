@@ -15,7 +15,7 @@ from ..client.models import (
     ErrorResponse,
 )
 from ..transient_retry import retry_on_transient_reset
-from ..types import SandboxConfiguration
+from ..types import SandboxConfiguration, raise_error_response
 from .action import SyncSandboxAction
 
 
@@ -81,7 +81,7 @@ class SyncSandboxDrive(SyncSandboxAction):
             if response is None:
                 raise Exception("Failed to mount drive")
             if isinstance(response, ErrorResponse):
-                raise Exception(f"Mount drive failed: {response.error}")
+                raise_error_response(response, "Mount drive failed", {400, 403, 409, 500})
             return response
 
     def unmount(self, mount_path: str) -> DriveUnmountResponse:
@@ -112,7 +112,7 @@ class SyncSandboxDrive(SyncSandboxAction):
             if response is None:
                 raise Exception("Failed to unmount drive")
             if isinstance(response, ErrorResponse):
-                raise Exception(f"Unmount drive failed: {response.error}")
+                raise_error_response(response, "Unmount drive failed", {400, 500})
             return response
 
     def list(self) -> List[DriveMountInfo]:
