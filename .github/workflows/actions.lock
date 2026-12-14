@@ -3,6 +3,8 @@
 # Docs: https://gh.io/actions-lockfile
 version: 'v0.0.3'
 workflows:
+    '.github/workflows/deploy-to-dev.yml':
+        - 'actions/checkout@v4.4.0'
     '.github/workflows/dev.yaml':
         - 'actions/checkout@v4.4.0'
         - 'astral-sh/setup-uv@v4.2.0'

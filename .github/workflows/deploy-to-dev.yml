@@ -1,0 +1,293 @@
+# deploy-to-dev: adding this label to a pull request ships its branch to dev.
+#
+#   1. Merges the labeled commit into develop (--no-ff, so HEAD^ is the previous
+#      develop: builds that rebuild what HEAD^..HEAD touched keep working) and
+#      pushes develop. Another run pushing first is retried on top of it.
+#   2. A push made with the workflow token starts no other workflow, so this
+#      dispatches on develop the workflows a push would have run (DEV_WORKFLOWS
+#      below; one whose on.push.paths the merge does not touch is skipped),
+#      follows the workflow_run they start, and waits for all of them.
+#   3. Comments the result on the pull request and swaps the label for
+#      `on-develop` or `develop-ci-failed`, so adding it again deploys again.
+#
+# pull_request_target runs this file from the default branch with a write
+# token and the repository's secrets: it never checks out or runs the pull
+# request's code, it only git-merges it. Fork pull requests are refused, and
+# only a person with write access may start it.
+# Pattern: blaxel-ai/controlplane and blaxel-ai/sandbox merge-to-develop.yml.
+name: Deploy to dev
+
+on:
+  pull_request_target:
+    types: [labeled]
+
+# No concurrency group: GitHub keeps one pending run per group and cancels the
+# older pending one, so labeling several pull requests at once would drop all
+# but the last. Runs overlap instead; the push below retries on a moved develop.
+
+permissions: {}
+
+jobs:
+  deploy-to-dev:
+    if: github.event.label.name == 'deploy-to-dev'
+    name: Merge into develop and run the dev build
+    runs-on: ubuntu-latest
+    timeout-minutes: 200
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      PR: ${{ github.event.pull_request.number }}
+      BRANCH: ${{ github.event.pull_request.head.ref }}
+      # The labeled commit, not the branch tip: a push after labeling is not deployed.
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      # What a push to develop runs, one workflow per line, dispatched on develop.
+      # "a.yml > b.yml": a.yml starts b.yml through workflow_run; b.yml is awaited too.
+      DEV_WORKFLOWS: |
+        dev.yaml
+    steps:
+      - name: Check the pull request and who labeled it
+        id: gate
+        env:
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          SENDER: ${{ github.event.sender.login }}
+          SENDER_TYPE: ${{ github.event.sender.type }}
+        run: |
+          refuse() {
+            echo "::error::$1"
+            printf '❌ Not deployed to dev: %s.\n' "$1" > "$RUNNER_TEMP/comment.md"
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          }
+          # A fork's branch is not in this repository, and its code must never
+          # reach a develop build that holds secrets without review.
+          [ "$HEAD_REPO" = "$GITHUB_REPOSITORY" ] || refuse "this pull request comes from the fork \`$HEAD_REPO\`"
+          # Triage can add labels, and bots can too: only a person who could
+          # push to develop themselves may deploy through this workflow.
+          if [ "$SENDER_TYPE" = Bot ] || [[ "$SENDER" == *'[bot]' ]]; then
+            refuse "the label was added by the bot \`$SENDER\`; a person with write access must add it"
+          fi
+          perm=$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$SENDER/permission" --jq .permission 2>/dev/null || echo unknown)
+          case "$perm" in
+            admin|write) echo "ok=true" >> "$GITHUB_OUTPUT" ;;
+            *) refuse "\`$SENDER\` has \`$perm\` access, write is needed" ;;
+          esac
+
+      - uses: actions/checkout@v4.4.0
+        if: steps.gate.outputs.ok == 'true'
+        with:
+          ref: develop
+          fetch-depth: 0
+
+      # result: merged | present (develop already has the commit: run the
+      # builds again, as a retry) | conflict | workflows (the merge changes
+      # .github/workflows/, which the workflow token may not push)
+      - name: Merge the labeled commit into develop and push
+        id: merge
+        if: steps.gate.outputs.ok == 'true'
+        run: |
+          set -euo pipefail
+          bullets() { while IFS= read -r f; do printf -- "- \`%s\`\n" "$f"; done; }
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git fetch -q origin "$HEAD_SHA"
+          for attempt in 1 2 3 4 5; do
+            git fetch -q origin develop
+            git checkout -q -B develop origin/develop
+            before=$(git rev-parse HEAD)
+            if git merge-base --is-ancestor "$HEAD_SHA" HEAD; then
+              { echo "result=present"; echo "before=$before"; echo "sha=$before"; } >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            if ! git merge --no-ff -m "Merge branch '$BRANCH' into develop" "$HEAD_SHA"; then
+              {
+                echo "❌ Could not merge \`$BRANCH\` into \`develop\`: **merge conflicts**, nothing was pushed. Files:"
+                echo
+                git diff --name-only --diff-filter=U | bullets
+                echo
+                echo "Resolve them (merge \`develop\` into the branch), then add the label again."
+              } > "$RUNNER_TEMP/comment.md"
+              git merge --abort
+              echo "result=conflict" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            if ! git diff --quiet "$before" HEAD -- .github/workflows; then
+              {
+                echo "❌ Not deployed to dev: the merge changes \`.github/workflows/\`, which this workflow's token may not push. Merge \`$BRANCH\` into \`develop\` by hand:"
+                echo
+                git diff --name-only "$before" HEAD -- .github/workflows | bullets
+              } > "$RUNNER_TEMP/comment.md"
+              echo "result=workflows" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            # Name the branch ref: a tag called develop would make the push ambiguous.
+            if git push -q origin HEAD:refs/heads/develop; then
+              { echo "result=merged"; echo "before=$before"; echo "sha=$(git rev-parse HEAD)"; } >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "develop moved under us (attempt $attempt); merging again on top of it"
+            sleep $((attempt * 10))
+          done
+          echo "::error::could not push develop after 5 attempts"
+          exit 1
+
+      # The workflow files and paths are read from develop as data only.
+      - name: Run the develop workflows and wait for them
+        id: run
+        if: steps.merge.outputs.result == 'merged' || steps.merge.outputs.result == 'present'
+        env:
+          RESULT: ${{ steps.merge.outputs.result }}
+          BEFORE: ${{ steps.merge.outputs.before }}
+          SHA: ${{ steps.merge.outputs.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs
+        run: |
+          set -uo pipefail
+          deadline=$(( $(date +%s) + 180 * 60 ))
+          git diff --name-only "$BEFORE" "$SHA" > "$RUNNER_TEMP/changed.txt"
+
+          # touches <workflow>: whether the merge touches the workflow's
+          # on.push.paths (GitHub's glob rules; a later "!pattern" excludes).
+          touches() {
+            [ "$RESULT" = present ] && return 0
+            yq -r '.on.push.paths // [] | .[]' ".github/workflows/$1" > "$RUNNER_TEMP/paths.txt"
+            [ -s "$RUNNER_TEMP/paths.txt" ] || return 0
+            python3 - "$RUNNER_TEMP/paths.txt" "$RUNNER_TEMP/changed.txt" <<'PY'
+          import re, sys
+          def rx(p):
+              out, i = '', 0
+              while i < len(p):
+                  if p.startswith('**/', i): out, i = out + '(?:.*/)?', i + 3
+                  elif p.startswith('**', i): out, i = out + '.*', i + 2
+                  elif p[i] == '*': out, i = out + '[^/]*', i + 1
+                  elif p[i] == '?': out, i = out + '[^/]', i + 1
+                  else: out, i = out + re.escape(p[i]), i + 1
+              return re.compile(out)
+          pats = [l.strip() for l in open(sys.argv[1]) if l.strip()]
+          if not pats: sys.exit(0)
+          rules = [(not p.startswith('!'), rx(p.lstrip('!'))) for p in pats]
+          def hit(f):
+              keep = False
+              for positive, r in rules:
+                  if r.fullmatch(f): keep = positive
+              return keep
+          sys.exit(0 if any(hit(l.strip()) for l in open(sys.argv[2]) if l.strip()) else 1)
+          PY
+          }
+          # contains <sha>: whether <sha> is $SHA or a develop commit on top of it.
+          contains() {
+            [ "$1" = "$SHA" ] && return 0
+            local s
+            s=$(gh api "repos/$GITHUB_REPOSITORY/compare/$SHA...$1" --jq .status 2>/dev/null)
+            [ "$s" = ahead ] || [ "$s" = identical ]
+          }
+          # wait_run <id>: prints the run's conclusion, or timeout.
+          wait_run() {
+            local st
+            while :; do
+              st=$(gh run view "$1" --json status,conclusion --jq '.status + " " + .conclusion')
+              [ "${st%% *}" = completed ] && { echo "${st#* }"; return; }
+              [ "$(date +%s)" -lt "$deadline" ] || { echo timeout; return; }
+              sleep 30
+            done
+          }
+          # newer_run <workflow> <id>: a newer develop run of it that contains
+          # $SHA. A pending run is cancelled when a newer develop build queues;
+          # every develop build ships the whole branch, so that one counts.
+          newer_run() {
+            gh run list --workflow "$1" --branch develop --limit 20 --json databaseId,headSha \
+              --jq ".[] | select(.databaseId > $2) | \"\(.databaseId) \(.headSha)\"" | sort -n |
+              while read -r id sha; do contains "$sha" && { echo "$id"; break; }; done
+          }
+          # downstream <workflow> <upstream id>: the workflow_run run that the
+          # upstream run's completion started. Such runs carry the default
+          # branch's head, not develop's, so they are matched by time.
+          downstream() {
+            local done_at
+            done_at=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$2" --jq .updated_at)
+            for _ in $(seq 1 30); do
+              id=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$1/runs?event=workflow_run&per_page=20" \
+                --jq "[.workflow_runs[] | select(.created_at >= \"$done_at\")] | sort_by(.created_at) | .[0].id // empty")
+              [ -n "$id" ] && { echo "$id"; return; }
+              sleep 10
+            done
+          }
+          ok=true
+          row() { echo "| \`$1\` | $2 | $3 |" >> "$RUNNER_TEMP/rows.md"; [ "$3" = "✅ success" ] || ok=false; }
+          : > "$RUNNER_TEMP/rows.md"
+
+          while IFS= read -r line; do
+            line=$(echo "$line" | xargs)
+            [ -n "$line" ] || continue
+            wf=$(echo "${line%%>*}" | xargs)
+            next=""; [[ "$line" == *">"* ]] && next=$(echo "${line#*>}" | xargs)
+            if ! touches "$wf"; then
+              echo "| \`$wf\` | skipped: the merge touches none of its paths | ➖ |" >> "$RUNNER_TEMP/rows.md"
+              continue
+            fi
+            last=$(gh run list --workflow "$wf" --branch develop --limit 1 --json databaseId --jq '.[0].databaseId // 0')
+            if ! gh workflow run "$wf" --ref develop; then row "$wf" "dispatch failed" "❌ failed"; continue; fi
+            id=""
+            for _ in $(seq 1 30); do
+              sleep 10
+              id=$(newer_run "$wf" "$last")
+              [ -n "$id" ] && break
+            done
+            if [ -z "$id" ]; then row "$wf" "no run found" "❌ missing"; continue; fi
+            conclusion=$(wait_run "$id")
+            via=""
+            for _ in 1 2 3 4 5; do
+              [ "$conclusion" = cancelled ] || break
+              newer=$(newer_run "$wf" "$id")
+              [ -n "$newer" ] || break
+              via=" (superseded by a newer develop build)"
+              id=$newer
+              conclusion=$(wait_run "$id")
+            done
+            mark=$([ "$conclusion" = success ] && echo "✅" || echo "❌")
+            row "$wf" "[$id]($RUN_URL/$id)$via" "$mark $conclusion"
+            if [ -n "$next" ] && [ "$conclusion" = success ]; then
+              did=$(downstream "$next" "$id")
+              if [ -z "$did" ]; then row "$next" "no run started after [$id]($RUN_URL/$id)" "❌ missing"; continue; fi
+              dc=$(wait_run "$did")
+              row "$next" "[$did]($RUN_URL/$did)" "$([ "$dc" = success ] && echo "✅" || echo "❌") $dc"
+            fi
+          done <<< "$DEV_WORKFLOWS"
+
+          {
+            if [ "$RESULT" = present ]; then
+              echo "\`develop\` already has \`$BRANCH\` at \`${HEAD_SHA:0:12}\`: ran the develop builds again."
+            else
+              echo "Merged \`$BRANCH\` into \`develop\` at \`${SHA:0:12}\`."
+            fi
+            echo
+            echo "| Workflow | Run | Result |"
+            echo "|---|---|---|"
+            cat "$RUNNER_TEMP/rows.md"
+          } > "$RUNNER_TEMP/comment.md"
+          echo "ok=$ok" >> "$GITHUB_OUTPUT"
+
+      - name: Report on the pull request
+        if: always() && steps.gate.outcome == 'success'
+        env:
+          GATE_OK: ${{ steps.gate.outputs.ok }}
+          RUN_OK: ${{ steps.run.outputs.ok }}
+          THIS_RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ ! -s "$RUNNER_TEMP/comment.md" ]; then
+            echo "❌ Not deployed to dev: this workflow failed before it could report. See [the run]($THIS_RUN)." > "$RUNNER_TEMP/comment.md"
+          fi
+          cat "$RUNNER_TEMP/comment.md" >> "$GITHUB_STEP_SUMMARY"
+          gh pr comment "$PR" --body-file "$RUNNER_TEMP/comment.md"
+          gh pr edit "$PR" --remove-label deploy-to-dev || true
+          if [ "$RUN_OK" = true ]; then
+            gh pr edit "$PR" --remove-label develop-ci-failed || true
+            gh pr edit "$PR" --add-label on-develop || true
+          elif [ -n "$RUN_OK" ]; then
+            gh pr edit "$PR" --remove-label on-develop || true
+            gh pr edit "$PR" --add-label develop-ci-failed || true
+          fi
+          # Fail the run unless the builds ran and passed.
+          [ "$GATE_OK" = true ] && [ "$RUN_OK" = true ] || exit 1
