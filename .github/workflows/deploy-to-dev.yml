@@ -145,7 +145,7 @@ jobs:
               exit 0
             fi
             echo "develop moved under us (attempt $attempt); merging again on top of it"
-            sleep $((attempt * 10))
+            sleep $((attempt * 10 + RANDOM % 10))
           done
           echo "::error::could not push develop after 5 attempts"
           exit 1
@@ -160,7 +160,9 @@ jobs:
           SHA: ${{ steps.merge.outputs.sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs
         run: |
+          # GitHub's default shell runs with -e: this script checks its own results.
           set -uo pipefail
+          set +e
           deadline=$(( $(date +%s) + 180 * 60 ))
           # --no-renames: a file moved out of a watched path counts as changed there.
           git diff --no-renames --name-only "$BEFORE" "$SHA" > "$RUNNER_TEMP/changed.txt"
@@ -171,7 +173,10 @@ jobs:
             [ "$RESULT" = present ] && return 0
             yq -r '.on.push.paths // [] | .[]' ".github/workflows/$1" > "$RUNNER_TEMP/paths.txt"
             [ -s "$RUNNER_TEMP/paths.txt" ] || return 0
-            python3 - "$RUNNER_TEMP/paths.txt" "$RUNNER_TEMP/changed.txt" <<'PY'
+            # -I: the working tree is the merged pull request; without it, a
+            # script read from stdin imports from the current directory first,
+            # so a re.py at its root would run here with the write token.
+            python3 -I - "$RUNNER_TEMP/paths.txt" "$RUNNER_TEMP/changed.txt" <<'PY'
           import re, sys
           def rx(p):
               out, i = '', 0
@@ -255,8 +260,8 @@ jobs:
             if [ -z "$id" ]; then row "$wf" "no run found" "❌ missing"; continue; fi
             conclusion=$(wait_run "$id")
             via=""
-            for _ in 1 2 3 4 5; do
-              [ "$conclusion" = cancelled ] || break
+            # Bounded by the deadline: wait_run then ends in timeout, not cancelled.
+            while [ "$conclusion" = cancelled ]; do
               newer=$(newer_run "$wf" "$id")
               [ -n "$newer" ] || break
               via=" (superseded by a newer develop build)"
@@ -305,6 +310,10 @@ jobs:
           elif [ -n "$RUN_OK" ]; then
             gh pr edit "$PR" --remove-label on-develop || true
             gh pr edit "$PR" --add-label develop-ci-failed || true
+          elif [ "$GATE_OK" = true ]; then
+            # Refused (conflict, workflow files) or failed before the build: this
+            # commit is not on develop, so an earlier on-develop no longer holds.
+            gh pr edit "$PR" --remove-label on-develop || true
           fi
           # Fail the run unless the builds ran and passed.
           [ "$GATE_OK" = true ] && [ "$RUN_OK" = true ] || exit 1

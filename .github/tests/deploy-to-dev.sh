@@ -93,9 +93,13 @@ case "\$*" in
 esac
 G
 chmod +x "$D/bin/"*
-run() { rm -f "$D/out" "$D/calls" "$D/comment.md"; (PATH="$D/bin:$PATH" GITHUB_REPOSITORY=o/r GITHUB_OUTPUT="$D/out" RUNNER_TEMP="$D" RESULT=${RESULT:-merged} BEFORE=$B SHA=$S BRANCH=feat HEAD_SHA=$S RUN_URL=u DEV_WORKFLOWS="$1" bash "$D/run.sh" >/dev/null 2>"$D/err"); grep '^ok=' "$D/out" | cut -d= -f2; }
+run() { rm -f "$D/out" "$D/calls" "$D/comment.md"; (PATH="$D/bin:$PATH" GITHUB_REPOSITORY=o/r GITHUB_OUTPUT="$D/out" RUNNER_TEMP="$D" RESULT=${RESULT:-merged} BEFORE=$B SHA=$S BRANCH=feat HEAD_SHA=$S RUN_URL=u DEV_WORKFLOWS="$1" bash -e "$D/run.sh" >/dev/null 2>"$D/err"); grep '^ok=' "$D/out" | cut -d= -f2; }
 check "$(run 'a.yml > b.yml')" true "dispatch + follow downstream succeeds"
 grep -q '`b.yml` | \[201\]' "$D/comment.md" && echo "PASS downstream row" || { echo "FAIL downstream row"; cat "$D/comment.md"; fail=1; }
+echo 'raise SystemExit("planted re.py ran")' > re.py
+run 'a.yml > b.yml' > /dev/null
+grep -q 'workflow run a.yml' "$D/calls" && echo "PASS a re.py in the merged tree is not imported" || { echo "FAIL planted re.py ran"; fail=1; }
+rm -f re.py
 check "$(C101=failure run 'a.yml > b.yml')" false "upstream failure fails"
 check "$(DOWN='' run 'a.yml > b.yml')" false "missing downstream fails closed"
 printf 'on:\n  push:\n    paths: ["docs/**"]\n' > .github/workflows/a.yml
