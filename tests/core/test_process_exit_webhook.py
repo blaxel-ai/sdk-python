@@ -115,6 +115,20 @@ def test_verifies_and_types_a_signed_event() -> None:
     assert event.sandbox == "my-sandbox"
 
 
+def test_keeps_go_nanosecond_timestamps() -> None:
+    # sandbox-api sends Go RFC 3339 times with nanoseconds and a Z suffix,
+    # which datetime.fromisoformat rejects on Python 3.10.
+    body = json.dumps(
+        sample(
+            startedAt="2026-12-14T17:36:41.162982463Z",
+            completedAt=None,
+        )
+    )
+    event = verify_process_exited_webhook(body, sign(body), SECRET)
+    assert event.started_at == "2026-12-14T17:36:41.162982463Z"
+    assert event.completed_at is None
+
+
 def test_rejects_tampered_body_wrong_secret_and_missing_signature() -> None:
     body = json.dumps(sample())
     signature = sign(body)

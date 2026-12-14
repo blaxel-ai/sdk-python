@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import datetime
 from collections.abc import Mapping
 from typing import Any, TypeVar, cast
 
@@ -28,8 +27,8 @@ class ProcessExitedEvent:
             command (str):  Example: npm run build.
             exit_code (int):  Example: 0.
             status (ProcessExitedEventStatus): Final status of the process Example: completed.
-            started_at (datetime.datetime): Start time (RFC 3339) Example: 2026-01-01T12:00:00Z.
-            completed_at (datetime.datetime | None): End time (RFC 3339) Example: 2026-01-01T12:00:05Z.
+            started_at (str): Start time (RFC 3339) Example: 2026-01-01T12:00:00Z.
+            completed_at (None | str): End time (RFC 3339) Example: 2026-01-01T12:00:05Z.
             timestamp (int): Send time in Unix seconds, same value as the X-Blaxel-Timestamp header Example: 1767268805.
             sandbox (str | Unset): Name of the sandbox the process ran in, when known Example: my-sandbox.
     """
@@ -40,8 +39,8 @@ class ProcessExitedEvent:
     command: str
     exit_code: int
     status: ProcessExitedEventStatus
-    started_at: datetime.datetime
-    completed_at: datetime.datetime | None
+    started_at: str
+    completed_at: None | str
     timestamp: int
     sandbox: str | Unset = UNSET
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
@@ -59,13 +58,10 @@ class ProcessExitedEvent:
 
         status = self.status.value
 
-        started_at = self.started_at.isoformat()
+        started_at = self.started_at
 
         completed_at: None | str
-        if isinstance(self.completed_at, datetime.datetime):
-            completed_at = self.completed_at.isoformat()
-        else:
-            completed_at = self.completed_at
+        completed_at = self.completed_at
 
         timestamp = self.timestamp
 
@@ -108,22 +104,12 @@ class ProcessExitedEvent:
 
         status = ProcessExitedEventStatus(d.pop("status"))
 
-        started_at = datetime.datetime.fromisoformat(
-            d.pop("startedAt") if "startedAt" in d else d.pop("started_at")
-        )
+        started_at = d.pop("startedAt") if "startedAt" in d else d.pop("started_at")
 
-        def _parse_completed_at(data: object) -> datetime.datetime | None:
+        def _parse_completed_at(data: object) -> None | str:
             if data is None:
                 return data
-            try:
-                if not isinstance(data, str):
-                    raise TypeError()
-                completed_at_type_0 = datetime.datetime.fromisoformat(data)
-
-                return completed_at_type_0
-            except (TypeError, ValueError, AttributeError, KeyError):
-                pass
-            return cast(datetime.datetime | None, data)
+            return cast(None | str, data)
 
         completed_at = _parse_completed_at(
             d.pop("completedAt") if "completedAt" in d else d.pop("completed_at")
