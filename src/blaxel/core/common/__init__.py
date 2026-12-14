@@ -16,6 +16,7 @@ from .settings import Settings, settings
 from .webhook import (
     AsyncSidecarCallback,
     RequestLike,
+    verify_process_exited_webhook,
     verify_webhook_from_request,
     verify_webhook_signature,
 )
@@ -39,6 +40,7 @@ __all__ = [
     "env",
     "get_alphanumeric_limited_hash",
     "get_global_unique_hash",
+    "verify_process_exited_webhook",
     "verify_webhook_signature",
     "verify_webhook_from_request",
     "AsyncSidecarCallback",

@@ -287,8 +287,12 @@ class SandboxProcess(SandboxAction):
                 command runs), ``wait_for_ports`` (return once these ports
                 listen on a non-loopback address), ``restart_on_failure``,
                 ``max_restarts``, ``stdin`` (open a pipe for
-                :meth:`write_stdin`) and the ``on_log``, ``on_stdout`` and
-                ``on_stderr`` callbacks.
+                :meth:`write_stdin`), ``callback_url`` and ``callback_secret``
+                (POST a signed ``process.exited`` webhook to this URL when the
+                process ends for good; the secret needs at least 32
+                characters, check the webhook with
+                ``verify_process_exited_webhook``) and the ``on_log``,
+                ``on_stdout`` and ``on_stderr`` callbacks.
 
         Returns:
             ``ProcessResponse`` with ``pid``, ``name``, ``status``,
