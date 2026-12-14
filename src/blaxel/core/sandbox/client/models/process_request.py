@@ -20,6 +20,11 @@ class ProcessRequest:
     """
     Attributes:
         command (str):  Example: ls -la.
+        callback_secret (str | Unset): Key the webhook is signed with (HMAC-SHA256, X-Blaxel-Signature header). At least
+            32 characters; required with callbackUrl. Never returned by the API. Example: a-random-secret-of-at-
+            least-32-chars.
+        callback_url (str | Unset): URL that receives a signed process.exited webhook when the process ends for good
+            (not on auto-restart). Requires callbackSecret. Example: https://example.com/hooks/process.
         env (ProcessRequestEnv | Unset):  Example: {'{"PORT"': ' "3000"}'}.
         keep_alive (bool | Unset): Disable scale-to-zero while process runs. Default timeout is 600s (10 minutes). Set
             timeout to 0 for infinite. Example: False.
@@ -33,10 +38,14 @@ class ProcessRequest:
             infinite (no auto-kill). Example: 30.
         wait_for_completion (bool | Unset):  Example: False.
         wait_for_ports (list[int] | Unset):  Example: [3000, 8080].
-        working_dir (str | Unset):  Example: /home/user.
+        working_dir (str | Unset): Working directory of the command. Created with its missing parents when it does not
+            exist, like `docker run -w`, as the user the command runs as. A path that exists but is not a directory, or that
+            this user may not create, fails with 422. Example: /home/user.
     """
 
     command: str
+    callback_secret: str | Unset = UNSET
+    callback_url: str | Unset = UNSET
     env: ProcessRequestEnv | Unset = UNSET
     keep_alive: bool | Unset = UNSET
     max_restarts: int | Unset = UNSET
@@ -51,6 +60,10 @@ class ProcessRequest:
 
     def to_dict(self) -> dict[str, Any]:
         command = self.command
+
+        callback_secret = self.callback_secret
+
+        callback_url = self.callback_url
 
         env: dict[str, Any] | Unset = UNSET
         if self.env and not isinstance(self.env, Unset) and not isinstance(self.env, dict):
@@ -85,6 +98,10 @@ class ProcessRequest:
                 "command": command,
             }
         )
+        if callback_secret is not UNSET:
+            field_dict["callbackSecret"] = callback_secret
+        if callback_url is not UNSET:
+            field_dict["callbackUrl"] = callback_url
         if env is not UNSET:
             field_dict["env"] = env
         if keep_alive is not UNSET:
@@ -117,6 +134,10 @@ class ProcessRequest:
         d = dict(src_dict)
         command = d.pop("command")
 
+        callback_secret = d.pop("callbackSecret", d.pop("callback_secret", UNSET))
+
+        callback_url = d.pop("callbackUrl", d.pop("callback_url", UNSET))
+
         _env = d.pop("env", UNSET)
         env: ProcessRequestEnv | Unset
         if isinstance(_env, Unset):
@@ -144,6 +165,8 @@ class ProcessRequest:
 
         process_request = cls(
             command=command,
+            callback_secret=callback_secret,
+            callback_url=callback_url,
             env=env,
             keep_alive=keep_alive,
             max_restarts=max_restarts,

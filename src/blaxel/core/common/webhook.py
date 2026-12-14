@@ -2,8 +2,12 @@
 
 import hashlib
 import hmac
+import json
 import time
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
+
+if TYPE_CHECKING:
+    from ..sandbox.client.models.process_exited_event import ProcessExitedEvent
 
 
 class RequestLike(Protocol):
@@ -178,7 +182,74 @@ def verify_webhook_from_request(
     )
 
 
+def verify_process_exited_webhook(
+    body: bytes | str,
+    signature: str,
+    secret: str,
+    max_age: int = 300,
+) -> "ProcessExitedEvent":
+    """
+    Verify and parse the ``process.exited`` webhook a sandbox sends to the
+    ``callback_url`` given to ``sandbox.process.exec()``.
+
+    Checks the ``X-Blaxel-Signature`` HMAC on the raw body, then rejects an
+    event whose signed ``timestamp`` is more than ``max_age`` seconds away from
+    now, so a captured webhook cannot be replayed later.
+
+    Args:
+        body: The raw request body, before any JSON parsing
+        signature: The X-Blaxel-Signature header value
+        secret: The ``callback_secret`` passed to ``exec()``
+        max_age: Maximum age of the event in seconds (default: 300)
+
+    Returns:
+        The typed ``ProcessExitedEvent``
+
+    Raises:
+        ValueError: When the signature, timestamp or event type is invalid
+
+    Example with FastAPI:
+        ```python
+        from blaxel.core import verify_process_exited_webhook
+        from fastapi import FastAPI, HTTPException, Request
+
+        app = FastAPI()
+
+        @app.post("/hooks/process")
+        async def process_exited(request: Request):
+            try:
+                event = verify_process_exited_webhook(
+                    await request.body(),
+                    request.headers.get("x-blaxel-signature", ""),
+                    CALLBACK_SECRET,
+                )
+            except ValueError:
+                raise HTTPException(status_code=401)
+            print(event.name, event.status, event.exit_code)
+        ```
+    """
+    from ..sandbox.client.models.process_exited_event import ProcessExitedEvent
+
+    if not verify_webhook_signature(body, signature, secret):
+        raise ValueError("Invalid process.exited webhook signature")
+    data = json.loads(body)
+    if not isinstance(data, dict) or data.get("type") != "process.exited":
+        raise ValueError("Not a process.exited webhook")
+    # The timestamp header is not covered by the signature; the body's copy is.
+    timestamp = data.get("timestamp")
+    if (
+        not isinstance(timestamp, int)
+        or isinstance(timestamp, bool)
+        or abs(time.time() - timestamp) > max_age
+    ):
+        raise ValueError("Expired process.exited webhook")
+    event = ProcessExitedEvent.from_dict(data)
+    assert event is not None  # from_dict only returns None for an empty dict
+    return event
+
+
 __all__ = [
+    "verify_process_exited_webhook",
     "verify_webhook_signature",
     "verify_webhook_from_request",
     "AsyncSidecarCallback",
