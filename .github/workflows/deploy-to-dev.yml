@@ -44,8 +44,11 @@ jobs:
       BRANCH: ${{ github.event.pull_request.head.ref }}
       # The labeled commit, not the branch tip: a push after labeling is not deployed.
       HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      BASE: ${{ github.event.pull_request.base.ref }}
       # What a push to develop runs, one workflow per line, dispatched on develop.
-      # "a.yml > b.yml": a.yml starts b.yml through workflow_run; b.yml is awaited too.
+      # "a.yml -f key=value": dispatch inputs (gh workflow run flags).
+      # "a.yml > b.yml": a.yml starts b.yml through workflow_run; b.yml is awaited
+      # too, found by its run-name, which must contain "[run <a.yml run id>]".
       DEV_WORKFLOWS: |
         dev.yaml
     steps:
@@ -93,7 +96,7 @@ jobs:
           bullets() { while IFS= read -r f; do printf -- "- \`%s\`\n" "$f"; done; }
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git fetch -q origin "$HEAD_SHA"
+          git fetch -q origin "$HEAD_SHA" "$BASE"
           for attempt in 1 2 3 4 5; do
             git fetch -q origin develop
             git checkout -q -B develop origin/develop
@@ -115,16 +118,29 @@ jobs:
               exit 0
             fi
             if ! git diff --quiet "$before" HEAD -- .github/workflows; then
+              # Either the PR changes a workflow, or develop is behind the base
+              # branch on workflows and the merge brings them in.
+              own=$(git diff --no-renames --name-only "$(git merge-base "origin/$BASE" "$HEAD_SHA")" "$HEAD_SHA" -- .github/workflows)
               {
-                echo "❌ Not deployed to dev: the merge changes \`.github/workflows/\`, which this workflow's token may not push. Merge \`$BRANCH\` into \`develop\` by hand:"
-                echo
-                git diff --name-only "$before" HEAD -- .github/workflows | bullets
+                if [ -n "$own" ]; then
+                  echo "❌ Not deployed to dev: this PR changes \`.github/workflows/\`, which this workflow's token may not push. Merge \`$BRANCH\` into \`develop\` by hand:"
+                  echo
+                  echo "$own" | bullets
+                else
+                  echo "❌ Not deployed to dev: \`develop\` is behind \`$BASE\` on \`.github/workflows/\`, and this workflow's token may not push workflow files. Merge \`$BASE\` into \`develop\` by hand once, then add the label again. Files:"
+                  echo
+                  git diff --no-renames --name-only "$before" HEAD -- .github/workflows | bullets
+                fi
               } > "$RUNNER_TEMP/comment.md"
               echo "result=workflows" >> "$GITHUB_OUTPUT"
               exit 0
             fi
-            # Name the branch ref: a tag called develop would make the push ambiguous.
-            if git push -q origin HEAD:refs/heads/develop; then
+            # Name the branch ref: a tag called develop would make the push
+            # ambiguous. The lease makes the push fail unless develop is still
+            # exactly what was merged on: a fast-forward alone would also pass
+            # if develop was reset to an ancestor meanwhile, and would bring
+            # back the commits the reset dropped.
+            if git push -q --force-with-lease="refs/heads/develop:$before" origin HEAD:refs/heads/develop; then
               { echo "result=merged"; echo "before=$before"; echo "sha=$(git rev-parse HEAD)"; } >> "$GITHUB_OUTPUT"
               exit 0
             fi
@@ -146,7 +162,8 @@ jobs:
         run: |
           set -uo pipefail
           deadline=$(( $(date +%s) + 180 * 60 ))
-          git diff --name-only "$BEFORE" "$SHA" > "$RUNNER_TEMP/changed.txt"
+          # --no-renames: a file moved out of a watched path counts as changed there.
+          git diff --no-renames --name-only "$BEFORE" "$SHA" > "$RUNNER_TEMP/changed.txt"
 
           # touches <workflow>: whether the merge touches the workflow's
           # on.push.paths (GitHub's glob rules; a later "!pattern" excludes).
@@ -203,13 +220,12 @@ jobs:
           }
           # downstream <workflow> <upstream id>: the workflow_run run that the
           # upstream run's completion started. Such runs carry the default
-          # branch's head, not develop's, so they are matched by time.
+          # branch's head, not develop's, so they are found by their run-name,
+          # which names the upstream run: "[run <id>]".
           downstream() {
-            local done_at
-            done_at=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$2" --jq .updated_at)
             for _ in $(seq 1 30); do
-              id=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$1/runs?event=workflow_run&per_page=20" \
-                --jq "[.workflow_runs[] | select(.created_at >= \"$done_at\")] | sort_by(.created_at) | .[0].id // empty")
+              id=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$1/runs?event=workflow_run&per_page=50" \
+                --jq "[.workflow_runs[] | select(.display_title | contains(\"[run $2]\"))] | .[0].id // empty")
               [ -n "$id" ] && { echo "$id"; return; }
               sleep 10
             done
@@ -221,14 +237,15 @@ jobs:
           while IFS= read -r line; do
             line=$(echo "$line" | xargs)
             [ -n "$line" ] || continue
-            wf=$(echo "${line%%>*}" | xargs)
+            read -r wf args <<< "${line%%>*}"
             next=""; [[ "$line" == *">"* ]] && next=$(echo "${line#*>}" | xargs)
             if ! touches "$wf"; then
               echo "| \`$wf\` | skipped: the merge touches none of its paths | ➖ |" >> "$RUNNER_TEMP/rows.md"
               continue
             fi
             last=$(gh run list --workflow "$wf" --branch develop --limit 1 --json databaseId --jq '.[0].databaseId // 0')
-            if ! gh workflow run "$wf" --ref develop; then row "$wf" "dispatch failed" "❌ failed"; continue; fi
+            # shellcheck disable=SC2086  # args are gh flags, split on purpose
+            if ! gh workflow run "$wf" --ref develop $args; then row "$wf" "dispatch failed" "❌ failed"; continue; fi
             id=""
             for _ in $(seq 1 30); do
               sleep 10

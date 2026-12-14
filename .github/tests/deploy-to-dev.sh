@@ -20,7 +20,7 @@ setup() {
   git clone -q -b develop "$D/o" "$D/w"; cd "$D/w"; git config user.email t@t; git config user.name t; git config core.hooksPath .git/hooks
   git -C "$D/o" checkout -q main
 }
-merge() { : > "$D/out"; rm -f "$D/c.md"; (cd "$D/w" && HEAD_SHA=$(git -C "$D/o" rev-parse feat) BRANCH=feat GITHUB_OUTPUT="$D/out" RUNNER_TEMP="$D" bash -e "$D/merge.sh" >/dev/null 2>&1); grep '^result=' "$D/out" | cut -d= -f2; }
+merge() { : > "$D/out"; rm -f "$D/c.md"; (cd "$D/w" && HEAD_SHA=$(git -C "$D/o" rev-parse "${FEAT:-feat}") BRANCH=feat BASE=main GITHUB_OUTPUT="$D/out" RUNNER_TEMP="$D" bash -e "$D/merge.sh" >/dev/null 2>&1); grep '^result=' "$D/out" | cut -d= -f2; }
 setup; check "$(merge)" merged "new branch merges"
 check "$(git -C "$D/o" rev-parse develop^2)" "$(git -C "$D/o" rev-parse feat)" "develop pushed with a --no-ff merge commit"
 check "$(git -C "$D/o" rev-parse develop^1)" "$(grep '^before=' "$D/out" | cut -d= -f2)" "HEAD^ is the previous develop"
@@ -30,6 +30,20 @@ grep -q '^- `d`$' "$D/comment.md" && echo "PASS conflict comment lists the file"
 check "$(git -C "$D/o" rev-parse develop)" "$(git -C "$D/w" rev-parse origin/develop)" "conflict pushes nothing"
 setup; (cd "$D/o"; git checkout -q feat; mkdir -p .github/workflows; echo x > .github/workflows/x.yml; git add .; git commit -qm wf; git checkout -q main); before=$(git -C "$D/o" rev-parse develop)
 check "$(merge)" workflows "workflow change refused"; check "$(git -C "$D/o" rev-parse develop)" "$before" "workflow change pushes nothing"
+grep -q 'this PR changes' "$D/comment.md" && echo "PASS own workflow change named as the PR's" || { echo "FAIL own workflow comment"; fail=1; }
+# A code-only branch cut from main, while develop lacks a workflow main has.
+setup; (cd "$D/o"; mkdir -p .github/workflows; echo x > .github/workflows/new.yml; git add .; git commit -qm wf-on-main; git checkout -q -b feat2; echo c > code; git add code; git commit -qm code; git checkout -q main)
+check "$(FEAT=feat2 merge)" workflows "inherited workflow change refused"
+grep -q 'is behind `main`' "$D/comment.md" && echo "PASS inherited workflow change says develop is behind" || { echo "FAIL inherited comment"; cat "$D/comment.md"; fail=1; }
+# develop reset to an ancestor between fetch and push: the lease refuses, the
+# retry merges onto the reset develop, and the dropped commit stays dropped.
+setup; (cd "$D/w"; mkdir -p .git/hooks; cat > .git/hooks/post-merge <<'H'
+#!/bin/bash
+d=$(git config remote.origin.url); if [ ! -f "$d/.reset" ]; then touch "$d/.reset"; git -C "$d" branch -qf develop develop^; fi
+H
+chmod +x .git/hooks/post-merge)
+check "$(merge)" merged "push after a develop reset retried"
+git -C "$D/o" log --format=%s develop | grep -qx dev && { echo "FAIL reset commit came back"; fail=1; } || echo "PASS reset commit stays dropped"
 # develop moves between fetch and push: simulate with a pre-push hook that advances origin once
 setup; (cd "$D/w"; mkdir -p .git/hooks; cat > .git/hooks/pre-push <<'H'
 #!/bin/bash
@@ -74,6 +88,7 @@ case "\$*" in
   "run view 201 "*) echo "completed success" ;;
   "api repos/o/r/actions/runs/101 "*) echo 2026-01-01T00:00:00Z ;;
   "api repos/o/r/actions/workflows/b.yml/runs"*) echo "\${DOWN-201}" ;;
+  "api repos/o/r/compare/"*) echo ahead ;;
   *) echo "unexpected: \$*" >&2; exit 1 ;;
 esac
 G
@@ -91,5 +106,12 @@ grep -q 'workflow run a.yml' "$D/calls" && echo "PASS retry dispatched" || { ech
 check "$(run '
   c.yml
 ')" true "blank lines and indentation tolerated"
+check "$(run 'c.yml -f job=all')" true "dispatch inputs"
+grep -q 'workflow run c.yml --ref develop -f job=all' "$D/calls" && echo "PASS dispatch inputs passed" || { echo "FAIL dispatch inputs"; cat "$D/calls"; fail=1; }
+# A move out of a watched path counts as a change there (--no-renames).
+printf 'on:\n  push:\n    paths: ["src/**"]\n' > .github/workflows/a.yml; git add .; git commit -qm paths; B=$(git rev-parse HEAD)
+mkdir -p archive; git mv src/m.go archive/m.go; git commit -qm move; S=$(git rev-parse HEAD)
+check "$(run 'a.yml')" true "move out of a watched path"
+grep -q 'workflow run a.yml' "$D/calls" && echo "PASS move out of a watched path dispatches" || { echo "FAIL move not dispatched"; fail=1; }
 rm -rf "$D"
 [ "$fail" = 0 ] && echo "All checks passed." || { echo "Some checks FAILED."; exit 1; }
