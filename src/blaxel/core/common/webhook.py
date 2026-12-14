@@ -225,7 +225,7 @@ def verify_process_exited_webhook(
                 )
             except ValueError:
                 raise HTTPException(status_code=401)
-            print(event.name, event.status, event.exit_code)
+            await on_process_exited(event.pid, event.status, event.exit_code)  # your handler
         ```
     """
     from ..sandbox.client.models.process_exited_event import ProcessExitedEvent
