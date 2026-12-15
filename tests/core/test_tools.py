@@ -1,10 +1,10 @@
 """Tests for tools functionality."""
 
 import pytest
-from mcp.shared.exceptions import McpError
-from mcp.types import CallToolResult, ErrorData, ListToolsResult, TextContent
+from mcp.types import CallToolResult, ListToolsResult, TextContent
 from mcp.types import Tool as MCPTool
 
+from blaxel.core.mcp.compat import McpError, mcp_error, tool_result_is_error
 from blaxel.core.tools import (
     PersistentMcpClient,
     _is_session_terminated_error,
@@ -82,7 +82,7 @@ async def test_bl_tools_default_timeout():
 def _session_terminated_error() -> McpError:
     """Build the exact error the MCP transport raises when the server dropped
     the session (a 404 mapped to ``ErrorData`` code 32600)."""
-    return McpError(ErrorData(code=32600, message="Session terminated"))
+    return mcp_error(32600, "Session terminated")
 
 
 class _FakeSession:
@@ -124,11 +124,8 @@ def _client_with_sessions(sessions):
 def test_is_session_terminated_error():
     assert _is_session_terminated_error(_session_terminated_error()) is True
     # Message match is case/whitespace tolerant.
-    assert (
-        _is_session_terminated_error(McpError(ErrorData(code=1, message=" Session Terminated ")))
-        is True
-    )
-    assert _is_session_terminated_error(McpError(ErrorData(code=1, message="other error"))) is False
+    assert _is_session_terminated_error(mcp_error(1, " Session Terminated ")) is True
+    assert _is_session_terminated_error(mcp_error(1, "other error")) is False
     # A non-McpError carrying the same text must not be treated as terminated.
     assert _is_session_terminated_error(ValueError("Session terminated")) is False
 
@@ -158,7 +155,7 @@ async def test_call_tool_reconnects_on_session_terminated():
 
     result = await client.call_tool("echo", {"msg": "hi"})
 
-    assert result.isError is not True
+    assert tool_result_is_error(result) is False
     assert dead.calls == 1
     assert healthy.calls == 1
 
@@ -186,6 +183,6 @@ async def test_call_tool_non_terminated_error_is_not_retried():
     result = await client.call_tool("echo", {})
 
     # call_tool converts unrecoverable errors into an isError result...
-    assert result.isError is True
+    assert tool_result_is_error(result) is True
     # ...and a non-terminated error must not trigger a reconnect.
     assert dead.calls == 1
