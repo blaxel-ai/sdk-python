@@ -531,6 +531,24 @@ async def test_failed_sandbox_names_the_drives_it_could_not_delete(h):
     )
 
 
+async def test_failed_sandbox_counts_a_drive_already_gone_as_deleted(h):
+    failure = RuntimeError("quota exceeded")
+    sandbox = h.gate()
+    h.create_sandbox.side_effect = effect(h, raising(failure), lambda *a: sandbox)
+
+    def delete(name):
+        if id_of_name(h, name) == "b":
+            raise DriveAPIError("Drive not found", status_code=404)
+
+    h.delete_drive.side_effect = delete
+    run = Running(h, dict(CONFIG), mount_drives=[unnamed("a"), unnamed("b")])
+    await run.until(lambda: h.create.call_count == 2)
+    sandbox.open()
+    error = await run.result()
+    assert h.delete_drive.call_count == 2
+    assert error is failure
+
+
 @pytest.mark.filterwarnings("ignore::FutureWarning")
 async def test_drives_use_the_region_the_request_sends_not_bl_region(h, monkeypatch):
     # A Sandbox model is sent as is: no region, so the control plane picks one (here us-was-1).
