@@ -2,6 +2,7 @@ import pytest
 
 from blaxel.core.common import backoff
 from blaxel.core.common.backoff import (
+    ARCHIVE_POLL_MAX_INTERVAL_SECONDS,
     POLL_MAX_INTERVAL_SECONDS,
     backoff_delay_seconds,
     poll_delay_seconds,
@@ -56,6 +57,21 @@ def test_waits_and_transient_retries_share_one_backoff_curve(monkeypatch: pytest
         POLL_MAX_INTERVAL_SECONDS,
     ]
     assert backoff_delay_seconds(10_000, 0.2, 2.0) == 2.0
+
+
+def test_custom_cap_bounds_the_delay(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(backoff.random, "uniform", lambda low, high: low)
+    assert [
+        poll_delay_seconds(attempt, 2.0, ARCHIVE_POLL_MAX_INTERVAL_SECONDS)
+        for attempt in range(1, 6)
+    ] == [2.0, 4.0, 8.0, 10.0, 10.0]
+    assert poll_delay_seconds(5, 15.0, ARCHIVE_POLL_MAX_INTERVAL_SECONDS) == 15.0
+
+
+def test_custom_cap_jitter_stays_within_one_interval():
+    for _ in range(200):
+        delay = poll_delay_seconds(50, 2.0, ARCHIVE_POLL_MAX_INTERVAL_SECONDS)
+        assert ARCHIVE_POLL_MAX_INTERVAL_SECONDS <= delay <= ARCHIVE_POLL_MAX_INTERVAL_SECONDS + 2.0
 
 
 def test_build_wait_backs_off(monkeypatch: pytest.MonkeyPatch):

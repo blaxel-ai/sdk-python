@@ -1349,8 +1349,8 @@ class ImageInstance:
             name: Sandbox name
             timeout: Maximum time to wait in seconds (default 15 minutes)
             poll_interval: Delay between status checks in seconds until the build
-                is seen running; later checks back off with jitter up to 30
-                seconds, never below this
+                is seen running; later checks back off to at most 30 seconds
+                plus a random jitter of up to one interval, never below this
             on_status_change: Optional callback for status changes
 
         Returns:
@@ -1411,8 +1411,8 @@ class ImageInstance:
             name: Sandbox name
             timeout: Maximum time to wait in seconds (default 15 minutes)
             poll_interval: Delay between status checks in seconds until the build
-                is seen running; later checks back off with jitter up to 30
-                seconds, never below this
+                is seen running; later checks back off to at most 30 seconds
+                plus a random jitter of up to one interval, never below this
             on_status_change: Optional callback for status changes
 
         Returns:
@@ -1489,7 +1489,8 @@ class ImageInstance:
             memory: Memory in MB (default 4096)
             timeout: Maximum time to wait for deployment in seconds (default 15 minutes)
                 The build status is read every few seconds at first, then less
-                often (with jitter, up to every 30 seconds) as the build runs.
+                often as the build runs (at most every 30 seconds plus a random
+                jitter of up to one poll interval).
             on_status_change: Optional callback called when status changes
             sandbox_version: Version of sandbox-api to use (default "latest")
             build_memory: Memory of the environment the image is built in, in MB
@@ -1602,7 +1603,8 @@ class ImageInstance:
             memory: Memory in MB (default 4096)
             timeout: Maximum time to wait for deployment in seconds (default 15 minutes)
                 The build status is read every few seconds at first, then less
-                often (with jitter, up to every 30 seconds) as the build runs.
+                often as the build runs (at most every 30 seconds plus a random
+                jitter of up to one poll interval).
             on_status_change: Optional callback called when status changes
             sandbox_version: Version of sandbox-api to use (default "latest")
             build_memory: Memory of the environment the image is built in, in MB
