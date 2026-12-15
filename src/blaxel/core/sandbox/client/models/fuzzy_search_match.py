@@ -34,13 +34,13 @@ class FuzzySearchMatch:
 
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
-        field_dict.update(
-            {
-                "path": path,
-                "score": score,
-                "type": type_,
-            }
-        )
+        field_dict.update({})
+        if path is not UNSET:
+            field_dict["path"] = path
+        if score is not UNSET:
+            field_dict["score"] = score
+        if type_ is not UNSET:
+            field_dict["type"] = type_
 
         return field_dict
 

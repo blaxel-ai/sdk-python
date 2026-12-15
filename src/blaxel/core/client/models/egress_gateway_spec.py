@@ -27,11 +27,9 @@ class EgressGatewaySpec:
 
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
-        field_dict.update(
-            {
-                "region": region,
-            }
-        )
+        field_dict.update({})
+        if region is not UNSET:
+            field_dict["region"] = region
 
         return field_dict
 

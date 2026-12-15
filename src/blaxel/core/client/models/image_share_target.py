@@ -47,13 +47,13 @@ class ImageShareTarget:
 
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
-        field_dict.update(
-            {
-                "accountId": account_id,
-                "status": status,
-                "workspace": workspace,
-            }
-        )
+        field_dict.update({})
+        if account_id is not UNSET:
+            field_dict["accountId"] = account_id
+        if status is not UNSET:
+            field_dict["status"] = status
+        if workspace is not UNSET:
+            field_dict["workspace"] = workspace
         if account_owner_email is not UNSET:
             field_dict["accountOwnerEmail"] = account_owner_email
         if pending_share_id is not UNSET:

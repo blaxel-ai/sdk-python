@@ -39,10 +39,12 @@ class ExportResult:
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
-        if type(self.manifest) is dict:
-            manifest = self.manifest
-        else:
-            manifest = self.manifest.to_dict()
+        manifest: Any = UNSET
+        if self.manifest is not None and not isinstance(self.manifest, Unset):
+            if type(self.manifest) is dict:
+                manifest = self.manifest
+            else:
+                manifest = self.manifest.to_dict()
 
         changes: list[dict[str, Any]] | Unset = UNSET
         if not isinstance(self.changes, Unset):
@@ -66,11 +68,9 @@ class ExportResult:
 
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
-        field_dict.update(
-            {
-                "manifest": manifest,
-            }
-        )
+        field_dict.update({})
+        if manifest is not UNSET:
+            field_dict["manifest"] = manifest
         if changes is not UNSET:
             field_dict["changes"] = changes
         if duration is not UNSET:

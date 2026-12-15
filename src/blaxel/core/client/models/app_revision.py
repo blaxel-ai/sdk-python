@@ -69,11 +69,9 @@ class AppRevision:
 
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
-        field_dict.update(
-            {
-                "image": image,
-            }
-        )
+        field_dict.update({})
+        if image is not UNSET:
+            field_dict["image"] = image
         if created_at is not UNSET:
             field_dict["createdAt"] = created_at
         if created_by is not UNSET:

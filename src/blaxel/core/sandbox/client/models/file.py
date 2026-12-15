@@ -54,17 +54,21 @@ class File:
 
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
-        field_dict.update(
-            {
-                "group": group,
-                "lastModified": last_modified,
-                "name": name,
-                "owner": owner,
-                "path": path,
-                "permissions": permissions,
-                "size": size,
-            }
-        )
+        field_dict.update({})
+        if group is not UNSET:
+            field_dict["group"] = group
+        if last_modified is not UNSET:
+            field_dict["lastModified"] = last_modified
+        if name is not UNSET:
+            field_dict["name"] = name
+        if owner is not UNSET:
+            field_dict["owner"] = owner
+        if path is not UNSET:
+            field_dict["path"] = path
+        if permissions is not UNSET:
+            field_dict["permissions"] = permissions
+        if size is not UNSET:
+            field_dict["size"] = size
         if content is not UNSET:
             field_dict["content"] = content
 

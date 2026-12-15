@@ -72,13 +72,13 @@ class ArchiveManifest:
 
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
-        field_dict.update(
-            {
-                "createdAt": created_at,
-                "root": root,
-                "version": version,
-            }
-        )
+        field_dict.update({})
+        if created_at is not UNSET:
+            field_dict["createdAt"] = created_at
+        if root is not UNSET:
+            field_dict["root"] = root
+        if version is not UNSET:
+            field_dict["version"] = version
         if added is not UNSET:
             field_dict["added"] = added
         if api_version is not UNSET:

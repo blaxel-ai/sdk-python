@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any, TypeVar
 from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 
-from ..types import UNSET
+from ..types import UNSET, Unset
 
 if TYPE_CHECKING:
     from ..models.integration_connection_spec import IntegrationConnectionSpec
@@ -33,24 +33,27 @@ class IntegrationConnection:
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
-        if type(self.metadata) is dict:
-            metadata = self.metadata
-        else:
-            metadata = self.metadata.to_dict()
+        metadata: Any = UNSET
+        if self.metadata is not None and not isinstance(self.metadata, Unset):
+            if type(self.metadata) is dict:
+                metadata = self.metadata
+            else:
+                metadata = self.metadata.to_dict()
 
-        if type(self.spec) is dict:
-            spec = self.spec
-        else:
-            spec = self.spec.to_dict()
+        spec: Any = UNSET
+        if self.spec is not None and not isinstance(self.spec, Unset):
+            if type(self.spec) is dict:
+                spec = self.spec
+            else:
+                spec = self.spec.to_dict()
 
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
-        field_dict.update(
-            {
-                "metadata": metadata,
-                "spec": spec,
-            }
-        )
+        field_dict.update({})
+        if metadata is not UNSET:
+            field_dict["metadata"] = metadata
+        if spec is not UNSET:
+            field_dict["spec"] = spec
 
         return field_dict
 

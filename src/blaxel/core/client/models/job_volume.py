@@ -40,20 +40,23 @@ class JobVolume:
 
         size_mb = self.size_mb
 
-        type_ = self.type_.value
+        type_: Any = UNSET
+        if self.type_ is not None and not isinstance(self.type_, Unset):
+            type_ = self.type_.value
 
         read_only = self.read_only
 
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
-        field_dict.update(
-            {
-                "mountPath": mount_path,
-                "name": name,
-                "sizeMb": size_mb,
-                "type": type_,
-            }
-        )
+        field_dict.update({})
+        if mount_path is not UNSET:
+            field_dict["mountPath"] = mount_path
+        if name is not UNSET:
+            field_dict["name"] = name
+        if size_mb is not UNSET:
+            field_dict["sizeMb"] = size_mb
+        if type_ is not UNSET:
+            field_dict["type"] = type_
         if read_only is not UNSET:
             field_dict["readOnly"] = read_only
 

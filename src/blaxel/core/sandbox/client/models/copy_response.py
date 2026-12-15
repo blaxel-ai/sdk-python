@@ -34,13 +34,13 @@ class CopyResponse:
 
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
-        field_dict.update(
-            {
-                "destination": destination,
-                "message": message,
-                "source": source,
-            }
-        )
+        field_dict.update({})
+        if destination is not UNSET:
+            field_dict["destination"] = destination
+        if message is not UNSET:
+            field_dict["message"] = message
+        if source is not UNSET:
+            field_dict["source"] = source
 
         return field_dict
 

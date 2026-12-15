@@ -27,17 +27,17 @@ class EgressIPSpec:
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
-        ip_family = self.ip_family.value
+        ip_family: Any = UNSET
+        if self.ip_family is not None and not isinstance(self.ip_family, Unset):
+            ip_family = self.ip_family.value
 
         public_ip = self.public_ip
 
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
-        field_dict.update(
-            {
-                "ipFamily": ip_family,
-            }
-        )
+        field_dict.update({})
+        if ip_family is not UNSET:
+            field_dict["ipFamily"] = ip_family
         if public_ip is not UNSET:
             field_dict["publicIp"] = public_ip
 

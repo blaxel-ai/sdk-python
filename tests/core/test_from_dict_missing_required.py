@@ -14,6 +14,8 @@ loudly (the typed-error contract from PM-2046); that behaviour is pinned separat
 ``test_blaxel_error.py``.
 """
 
+import json
+
 import pytest
 
 from blaxel.core.client.models.agent import Agent
@@ -25,6 +27,7 @@ from blaxel.core.client.types import UNSET as CP_UNSET
 from blaxel.core.sandbox.client.models.directory import Directory
 from blaxel.core.sandbox.client.models.error_response import ErrorResponse
 from blaxel.core.sandbox.client.models.find_response import FindResponse
+from blaxel.core.sandbox.client.models.health_response import HealthResponse
 from blaxel.core.sandbox.client.models.process_response import ProcessResponse
 from blaxel.core.sandbox.client.models.process_response_status import (
     ProcessResponseStatus,
@@ -100,6 +103,56 @@ class TestMissingRequiredFieldDegrades:
         assert directory is not None
         assert len(directory.files) == 1
         assert directory.files[0].name == "a"
+
+
+class TestPartialModelRoundTrips:
+    """A model read from a partial response serializes back without the missing keys."""
+
+    def test_missing_nested_model_is_left_out_of_to_dict(self):
+        agent = Agent.from_dict({"events": []})
+        assert agent is not None
+        out = agent.to_dict()
+        assert "metadata" not in out
+        assert "spec" not in out
+        json.dumps(out)
+
+    def test_missing_enum_and_scalars_are_left_out_of_to_dict(self):
+        proc = ProcessResponse.from_dict({"pid": "1"})
+        assert proc is not None
+        out = proc.to_dict()
+        assert out["pid"] == "1"
+        assert "status" not in out
+        assert "exitCode" not in out
+        json.dumps(out)
+
+    def test_missing_dual_key_nested_model_is_left_out_of_to_dict(self):
+        # The case from the review: lastUpgrade missing used to crash on None.to_dict().
+        health = HealthResponse.from_dict({"status": "ok"})
+        assert health is not None
+        assert health.last_upgrade is None
+        out = health.to_dict()
+        assert out == {"status": "ok"}
+        json.dumps(out)
+
+    def test_full_model_still_serializes_every_required_key(self):
+        proc = ProcessResponse.from_dict(
+            {
+                "pid": "1",
+                "status": "running",
+                "command": "ls",
+                "completedAt": "",
+                "exitCode": 0,
+                "logs": "",
+                "name": "p",
+                "startedAt": "",
+                "workingDir": "/",
+            }
+        )
+        assert proc is not None
+        out = proc.to_dict()
+        assert out["status"] == "running"
+        assert out["exitCode"] == 0
+        assert out["name"] == "p"
 
 
 class TestErrorModelsStillRequireFields:

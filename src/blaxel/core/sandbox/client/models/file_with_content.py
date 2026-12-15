@@ -54,18 +54,23 @@ class FileWithContent:
 
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
-        field_dict.update(
-            {
-                "content": content,
-                "group": group,
-                "lastModified": last_modified,
-                "name": name,
-                "owner": owner,
-                "path": path,
-                "permissions": permissions,
-                "size": size,
-            }
-        )
+        field_dict.update({})
+        if content is not UNSET:
+            field_dict["content"] = content
+        if group is not UNSET:
+            field_dict["group"] = group
+        if last_modified is not UNSET:
+            field_dict["lastModified"] = last_modified
+        if name is not UNSET:
+            field_dict["name"] = name
+        if owner is not UNSET:
+            field_dict["owner"] = owner
+        if path is not UNSET:
+            field_dict["path"] = path
+        if permissions is not UNSET:
+            field_dict["permissions"] = permissions
+        if size is not UNSET:
+            field_dict["size"] = size
 
         return field_dict
 

@@ -27,7 +27,9 @@ class ArchiveChange:
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
-        kind = self.kind.value
+        kind: Any = UNSET
+        if self.kind is not None and not isinstance(self.kind, Unset):
+            kind = self.kind.value
 
         path = self.path
 
@@ -35,12 +37,11 @@ class ArchiveChange:
 
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
-        field_dict.update(
-            {
-                "kind": kind,
-                "path": path,
-            }
-        )
+        field_dict.update({})
+        if kind is not UNSET:
+            field_dict["kind"] = kind
+        if path is not UNSET:
+            field_dict["path"] = path
         if size is not UNSET:
             field_dict["size"] = size
 

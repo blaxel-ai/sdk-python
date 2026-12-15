@@ -60,12 +60,11 @@ class CreateImageBody:
 
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
-        field_dict.update(
-            {
-                "name": name,
-                "resourceType": resource_type,
-            }
-        )
+        field_dict.update({})
+        if name is not UNSET:
+            field_dict["name"] = name
+        if resource_type is not UNSET:
+            field_dict["resourceType"] = resource_type
         if docker_config is not UNSET:
             field_dict["dockerConfig"] = docker_config
         if generation is not UNSET:

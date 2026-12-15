@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any, TypeVar
 from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 
-from ..types import UNSET
+from ..types import UNSET, Unset
 
 if TYPE_CHECKING:
     from ..models.upgrade_status import UpgradeStatus
@@ -57,10 +57,12 @@ class HealthResponse:
 
         go_version = self.go_version
 
-        if type(self.last_upgrade) is dict:
-            last_upgrade = self.last_upgrade
-        else:
-            last_upgrade = self.last_upgrade.to_dict()
+        last_upgrade: Any = UNSET
+        if self.last_upgrade is not None and not isinstance(self.last_upgrade, Unset):
+            if type(self.last_upgrade) is dict:
+                last_upgrade = self.last_upgrade
+            else:
+                last_upgrade = self.last_upgrade.to_dict()
 
         os = self.os
 
@@ -78,22 +80,31 @@ class HealthResponse:
 
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
-        field_dict.update(
-            {
-                "arch": arch,
-                "buildTime": build_time,
-                "gitCommit": git_commit,
-                "goVersion": go_version,
-                "lastUpgrade": last_upgrade,
-                "os": os,
-                "startedAt": started_at,
-                "status": status,
-                "upgradeCount": upgrade_count,
-                "uptime": uptime,
-                "uptimeSeconds": uptime_seconds,
-                "version": version,
-            }
-        )
+        field_dict.update({})
+        if arch is not UNSET:
+            field_dict["arch"] = arch
+        if build_time is not UNSET:
+            field_dict["buildTime"] = build_time
+        if git_commit is not UNSET:
+            field_dict["gitCommit"] = git_commit
+        if go_version is not UNSET:
+            field_dict["goVersion"] = go_version
+        if last_upgrade is not UNSET:
+            field_dict["lastUpgrade"] = last_upgrade
+        if os is not UNSET:
+            field_dict["os"] = os
+        if started_at is not UNSET:
+            field_dict["startedAt"] = started_at
+        if status is not UNSET:
+            field_dict["status"] = status
+        if upgrade_count is not UNSET:
+            field_dict["upgradeCount"] = upgrade_count
+        if uptime is not UNSET:
+            field_dict["uptime"] = uptime
+        if uptime_seconds is not UNSET:
+            field_dict["uptimeSeconds"] = uptime_seconds
+        if version is not UNSET:
+            field_dict["version"] = version
 
         return field_dict
 

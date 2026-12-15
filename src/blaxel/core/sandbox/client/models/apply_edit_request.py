@@ -33,11 +33,9 @@ class ApplyEditRequest:
 
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
-        field_dict.update(
-            {
-                "codeEdit": code_edit,
-            }
-        )
+        field_dict.update({})
+        if code_edit is not UNSET:
+            field_dict["codeEdit"] = code_edit
         if model is not UNSET:
             field_dict["model"] = model
 

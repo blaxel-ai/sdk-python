@@ -37,38 +37,43 @@ class Directory:
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
-        files = []
-        for files_item_data in self.files:
-            if type(files_item_data) is dict:
-                files_item = files_item_data
-            else:
-                files_item = files_item_data.to_dict()
-            files.append(files_item)
+        files: Any = UNSET
+        if self.files is not None and not isinstance(self.files, Unset):
+            files = []
+            for files_item_data in self.files:
+                if type(files_item_data) is dict:
+                    files_item = files_item_data
+                else:
+                    files_item = files_item_data.to_dict()
+                files.append(files_item)
 
         name = self.name
 
         path = self.path
 
-        subdirectories = []
-        for subdirectories_item_data in self.subdirectories:
-            if type(subdirectories_item_data) is dict:
-                subdirectories_item = subdirectories_item_data
-            else:
-                subdirectories_item = subdirectories_item_data.to_dict()
-            subdirectories.append(subdirectories_item)
+        subdirectories: Any = UNSET
+        if self.subdirectories is not None and not isinstance(self.subdirectories, Unset):
+            subdirectories = []
+            for subdirectories_item_data in self.subdirectories:
+                if type(subdirectories_item_data) is dict:
+                    subdirectories_item = subdirectories_item_data
+                else:
+                    subdirectories_item = subdirectories_item_data.to_dict()
+                subdirectories.append(subdirectories_item)
 
         recursive = self.recursive
 
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
-        field_dict.update(
-            {
-                "files": files,
-                "name": name,
-                "path": path,
-                "subdirectories": subdirectories,
-            }
-        )
+        field_dict.update({})
+        if files is not UNSET:
+            field_dict["files"] = files
+        if name is not UNSET:
+            field_dict["name"] = name
+        if path is not UNSET:
+            field_dict["path"] = path
+        if subdirectories is not UNSET:
+            field_dict["subdirectories"] = subdirectories
         if recursive is not UNSET:
             field_dict["recursive"] = recursive
 

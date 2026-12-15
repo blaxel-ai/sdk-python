@@ -46,7 +46,9 @@ class ProcessExitedEvent:
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
-        type_ = self.type_.value
+        type_: Any = UNSET
+        if self.type_ is not None and not isinstance(self.type_, Unset):
+            type_ = self.type_.value
 
         pid = self.pid
 
@@ -56,7 +58,9 @@ class ProcessExitedEvent:
 
         exit_code = self.exit_code
 
-        status = self.status.value
+        status: Any = UNSET
+        if self.status is not None and not isinstance(self.status, Unset):
+            status = self.status.value
 
         started_at = self.started_at
 
@@ -71,17 +75,25 @@ class ProcessExitedEvent:
         field_dict.update(self.additional_properties)
         field_dict.update(
             {
-                "type": type_,
-                "pid": pid,
-                "name": name,
-                "command": command,
-                "exitCode": exit_code,
-                "status": status,
-                "startedAt": started_at,
                 "completedAt": completed_at,
-                "timestamp": timestamp,
             }
         )
+        if type_ is not UNSET:
+            field_dict["type"] = type_
+        if pid is not UNSET:
+            field_dict["pid"] = pid
+        if name is not UNSET:
+            field_dict["name"] = name
+        if command is not UNSET:
+            field_dict["command"] = command
+        if exit_code is not UNSET:
+            field_dict["exitCode"] = exit_code
+        if status is not UNSET:
+            field_dict["status"] = status
+        if started_at is not UNSET:
+            field_dict["startedAt"] = started_at
+        if timestamp is not UNSET:
+            field_dict["timestamp"] = timestamp
         if sandbox is not UNSET:
             field_dict["sandbox"] = sandbox
 

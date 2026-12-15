@@ -40,7 +40,9 @@ class Secret:
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
-        destinations = self.destinations
+        destinations: Any = UNSET
+        if self.destinations is not None and not isinstance(self.destinations, Unset):
+            destinations = self.destinations
 
         name = self.name
 
@@ -56,12 +58,11 @@ class Secret:
 
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
-        field_dict.update(
-            {
-                "destinations": destinations,
-                "name": name,
-            }
-        )
+        field_dict.update({})
+        if destinations is not UNSET:
+            field_dict["destinations"] = destinations
+        if name is not UNSET:
+            field_dict["name"] = name
         if created_at is not UNSET:
             field_dict["createdAt"] = created_at
         if status is not UNSET:

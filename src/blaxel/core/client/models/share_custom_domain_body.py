@@ -27,11 +27,9 @@ class ShareCustomDomainBody:
 
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
-        field_dict.update(
-            {
-                "targetWorkspace": target_workspace,
-            }
-        )
+        field_dict.update({})
+        if target_workspace is not UNSET:
+            field_dict["targetWorkspace"] = target_workspace
 
         return field_dict
 

@@ -35,12 +35,11 @@ class CustomDomainShareTarget:
 
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
-        field_dict.update(
-            {
-                "status": status,
-                "workspace": workspace,
-            }
-        )
+        field_dict.update({})
+        if status is not UNSET:
+            field_dict["status"] = status
+        if workspace is not UNSET:
+            field_dict["workspace"] = workspace
         if workspace_display_name is not UNSET:
             field_dict["workspaceDisplayName"] = workspace_display_name
 

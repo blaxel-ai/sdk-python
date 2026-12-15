@@ -32,12 +32,11 @@ class SandboxRestoreResponse:
 
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
-        field_dict.update(
-            {
-                "name": name,
-                "snapshotId": snapshot_id,
-            }
-        )
+        field_dict.update({})
+        if name is not UNSET:
+            field_dict["name"] = name
+        if snapshot_id is not UNSET:
+            field_dict["snapshotId"] = snapshot_id
 
         return field_dict
 
