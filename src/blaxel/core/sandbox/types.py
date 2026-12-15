@@ -1,5 +1,7 @@
+import json
+import math
 from datetime import datetime
-from typing import Any, Awaitable, Callable, Dict, List, TypeVar, Union
+from typing import AbstractSet, Any, Awaitable, Callable, Dict, List, NoReturn, TypeVar, Union
 
 import httpx
 from attrs import define as _attrs_define
@@ -15,9 +17,28 @@ from ..client.models import (
     VolumeAttachmentType,
 )
 from ..client.types import UNSET
+from ..drive import DriveCreateConfiguration
+from ..errors import BlaxelError
+from .client import errors as client_errors
+from .client.models.error_response import ErrorResponse
 from .client.models.process_request import ProcessRequest
 from .client.models.process_response import ProcessResponse
 from .client.types import Response as ApiResponse
+
+
+class SandboxPreviewCreateConfiguration:
+    """Port shorthand for a preview; existing previews are never reconciled."""
+
+    def __init__(self, port: int, name: str | None = None, public: bool = False):
+        self.port = port
+        self.name = name
+        self.public = public
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> "SandboxPreviewCreateConfiguration":
+        return cls(
+            port=data.get("port", 0), name=data.get("name"), public=data.get("public", False)
+        )
 
 
 class SessionCreateOptions:
@@ -102,6 +123,29 @@ class VolumeBinding:
         )
 
 
+class SandboxDriveMountConfiguration:
+    """A drive to mount on the sandbox.
+
+    Give ``drive_name`` for a drive that already exists, or ``create`` (a
+    ``DriveCreateConfiguration`` or dict) for a new one. New drives are created in the
+    sandbox's region.
+    """
+
+    def __init__(
+        self,
+        mount_path: str,
+        drive_name: str | None = None,
+        create: DriveCreateConfiguration | dict | None = None,
+        drive_path: str = "/",
+        read_only: bool = False,
+    ):
+        self.mount_path = mount_path
+        self.drive_name = drive_name
+        self.create = create
+        self.drive_path = drive_path
+        self.read_only = read_only
+
+
 class SandboxConfiguration:
     def __init__(
         self,
@@ -176,7 +220,12 @@ class SandboxUpdateNetwork:
 
 
 class SandboxCreateConfiguration:
-    """Simplified configuration for creating sandboxes with default values."""
+    """Simplified configuration for creating sandboxes with default values.
+
+    Pass it, or a dict with the same keys, to ``SandboxInstance.create``, whose
+    docstring lists the fields (``memory`` is in MB) and the name and
+    ``lifecycle`` rules.
+    """
 
     def __init__(
         self,
@@ -195,7 +244,13 @@ class SandboxCreateConfiguration:
         snapshot_enabled: bool | None = None,
         labels: Dict[str, str] | None = None,
         extra_args: Dict[str, str] | None = None,
+        termination_grace_period_seconds: int | None = None,
+        standby_grace_period_seconds: int | None = None,
+        docker_config: Union[str, Dict[str, Any]] | None = None,
     ):
+        """``docker_config``: registry credentials in Docker config.json format
+        (``{"auths": {"ghcr.io": {"auth": "<base64 user:pass>"}}}``) used to pull a
+        private registry image. A dict is serialized to JSON."""
         self.name = name
         self.image = image
         self.memory = memory
@@ -210,6 +265,11 @@ class SandboxCreateConfiguration:
         self.snapshot_enabled = snapshot_enabled
         self.labels = labels
         self.extra_args = extra_args
+        self.termination_grace_period_seconds = termination_grace_period_seconds
+        self.standby_grace_period_seconds = standby_grace_period_seconds
+        self.docker_config = (
+            json.dumps(docker_config) if isinstance(docker_config, dict) else docker_config
+        )
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "SandboxCreateConfiguration":
@@ -240,6 +300,9 @@ class SandboxCreateConfiguration:
             snapshot_enabled=data.get("snapshot_enabled"),
             labels=data.get("labels"),
             extra_args=data.get("extra_args"),
+            termination_grace_period_seconds=data.get("termination_grace_period_seconds"),
+            standby_grace_period_seconds=data.get("standby_grace_period_seconds"),
+            docker_config=data.get("docker_config"),
         )
 
     def _normalize_ports(self) -> List[Port] | None:
@@ -383,6 +446,23 @@ class SandboxCreateConfiguration:
         return volume_attachment
 
 
+def raise_error_response(
+    error: ErrorResponse, message: str, plain_statuses: AbstractSet[int]
+) -> NoReturn:
+    """Raise a modeled sandbox API error from a wrapper.
+
+    Statuses in ``plain_statuses`` keep their historical
+    ``Exception("<message>: <error>")``. Any other status was undocumented
+    before, so the generated client raised its typed error; keep raising that.
+    """
+    response = error._response
+    if response is not None and response.status_code not in plain_statuses:
+        raise client_errors.from_response(
+            response.status_code, response.content, response.headers, response=response
+        )
+    raise Exception(f"{message}: {error.error}")
+
+
 @_attrs_define
 class ProcessRequestWithLog(ProcessRequest):
     on_log: Callable[[str], None] | None = None
@@ -413,24 +493,36 @@ class ProcessResponseWithLog:
             setattr(self._process_response, name, value)
 
 
-class ResponseError(Exception):
+class ResponseError(BlaxelError):
+    # Unlike the base, this legacy exception always has an HTTP response.
+    response: httpx.Response
+
     def __init__(self, response: httpx.Response):
         data_error = {}
         data = None
+        body = ""
         if response.content:
             try:
                 data = response.json()
+                # Keep the legacy data object and its mutation semantics.
+                # Only the new body field gets a copy without status/statusText.
+                body = dict(data) if isinstance(data, dict) else data
                 data_error = data
             except Exception:
                 data = response.text
+                body = data
                 data_error["response"] = data
         if response.status_code:
             data_error["status"] = response.status_code
         if response.reason_phrase:
             data_error["statusText"] = response.reason_phrase
 
-        super().__init__(str(data_error))
-        self.response = response
+        # This response was already retained on main; add metadata directly
+        # rather than create a snapshot for the existing legacy field.
+        super().__init__(
+            str(data_error), status=response.status_code, body=body, headers=response.headers
+        )
+        self.response = response  # pyright: ignore[reportIncompatibleVariableOverride]
         self.data = data
         self.error = None
 
@@ -458,6 +550,38 @@ def api_result(response: ApiResponse[Any], model: type[ParsedT]) -> ParsedT:
     if response.status_code < 300 and isinstance(response.parsed, model):
         return response.parsed
     raise ResponseError.from_api_response(response)
+
+
+# GET /process/{identifier}/wait holds at most this long: just under the gateway's 120s cut.
+PROCESS_WAIT_MAX_SECONDS = 119
+
+
+def wait_seconds(remaining: float) -> int:
+    """Server-side hold for one long-poll, given the seconds left on the caller's deadline."""
+    return max(1, math.ceil(min(PROCESS_WAIT_MAX_SECONDS, remaining)))
+
+
+def wait_request_timeout(seconds: int, remaining: float) -> httpx.Timeout:
+    """Client timeout for a long-poll: outlast the server hold, but end near the caller's deadline.
+
+    A held request cannot be interrupted, so the remaining time also caps it.
+    """
+    total = min(seconds + 10.0, remaining + 1.0)
+    return httpx.Timeout(total, connect=min(10.0, total))
+
+
+def is_missing_route(response: httpx.Response) -> bool:
+    """True for gin's plain-text 404 on an unknown route (sandbox older than the endpoint).
+
+    A JSON 404 is the endpoint saying the process does not exist.
+    """
+    if response.status_code != 404:
+        return False
+    try:
+        response.json()
+    except ValueError:
+        return True
+    return False
 
 
 # -----------------------------

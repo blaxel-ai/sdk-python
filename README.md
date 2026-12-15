@@ -48,6 +48,46 @@ if page.has_more:
     print(next_page.next_cursor)
 ```
 
+Image clients now use API version `2026-09-22`. `list_images` returns a page of
+summaries (`data` and `meta`), and `get_image` returns one summary. Each summary
+includes `spec.size`, `spec.tag_count`, `metadata.status`, and
+`metadata.last_deployed_at`. Tags are fetched separately, one page at a time:
+
+```python
+from blaxel.core.client.client import client
+from blaxel.core.client.api.images import list_images, list_image_tags
+
+images = await list_images.asyncio(client=client, limit=50, sort="name:asc")
+for image in images.data:
+    print(image.metadata.name, image.spec.tag_count)
+
+if images.meta.has_more:
+    images = await list_images.asyncio(
+        client=client, limit=50, sort="name:asc", cursor=images.meta.next_cursor
+    )
+
+tags = await list_image_tags.asyncio("sandbox", "my-image", client=client, limit=50)
+for tag in tags.data:
+    print(tag.name, tag.size)
+```
+
+For lazy pagination helpers, use `ImageInstance.list()` and
+`ImageInstance.list_tags()` (or `list_async()` and `list_tags_async()`). They return
+`PaginatedList` / `AsyncPaginatedList` with `next_page()` and `auto_paging_iter()`:
+
+```python
+from blaxel.core import ImageInstance
+
+page = await ImageInstance.list_async(limit=50, q="python")
+if page.has_more:
+    next_page = await page.next_page()
+
+tags = await ImageInstance.list_tags_async("sandbox", "my-image", limit=50)
+```
+
+These generated functions also expose `sync()` variants. Image responses no longer
+include `spec.tags`; migrate callers to `list_image_tags` when upgrading.
+
 Use `auto_paging_iter()` only when you explicitly want the SDK to walk every page for you:
 
 ```python
@@ -112,7 +152,7 @@ if __name__ == "__main__":
 
 #### Preview URLs
 
-Generate public preview URLs to access services running in your sandbox:
+Generate preview URLs to access services running in your sandbox:
 
 ```python
 import asyncio
@@ -130,20 +170,24 @@ async def main():
         "wait_for_ports": [3000]
     })
 
-    # Create a public preview URL
-    preview = await sandbox.previews.create_if_not_exists({
-        "metadata": {"name": "app-preview"},
-        "spec": {
-            "port": 3000,
-            "public": True
-        }
-    })
-
-    print(preview.spec.url)  # https://xyz.preview.bl.run
+    # Create/reuse a private preview and an expiry-capped token
+    preview = await sandbox.previews.create_if_not_exists({"port": 3000})
+    token = await preview.tokens.create_if_expired()
+    # preview.url is the base URL. Pass {"bl_preview_token": token.value}
+    # as HTTP request query params; do not log this credential.
+    # SyncSandboxInstance uses the same calls without await.
 
 if __name__ == "__main__":
     asyncio.run(main())
 ```
+
+Shorthand uses the per-sandbox name `preview-<port>` and defaults to private on
+creation. Existing previews are returned as-is, even if public or on another port.
+A URL prefix is optional; full-model inputs below remain supported.
+`create_if_expired()` creates a 24-hour token or reuses the latest eligible token
+with at least one hour remaining. An explicit expiry caps reuse (naive datetimes
+mean UTC); concurrent callers may mint separate tokens. Delete a token with
+`await preview.tokens.delete(token.name)`. No old tokens are automatically deleted.
 
 Previews can also be private, with or without a custom prefix. When you create a private preview URL, a [token](https://docs.blaxel.ai/Sandboxes/Preview-url#private-preview-urls) is required to access the URL, passed as a request parameter or request header.
 
@@ -168,6 +212,20 @@ custom_preview = await sandbox.previews.create_if_not_exists({
         "public": True
     }
 })
+```
+
+`create_if_not_exists()` returns an existing preview unchanged. To change it, call
+`update()` with a full preview. The `spec` you pass replaces the stored one, so
+start from the current spec:
+
+```python
+current = await sandbox.previews.get("custom-app-preview")
+spec = current.spec.to_dict()
+spec["responseHeaders"] = {
+    **spec.get("responseHeaders", {}),
+    "Access-Control-Allow-Origin": "https://app.example.com",
+}
+await sandbox.previews.update({"metadata": {"name": "custom-app-preview"}, "spec": spec})
 ```
 
 #### Process execution
@@ -266,6 +324,87 @@ if __name__ == "__main__":
     asyncio.run(main())
 ```
 
+Protected copy is opt-in; ordinary `cp` still overwrites:
+
+```python
+try:
+    await sandbox.fs.cp("/tmp/source.txt", "/tmp/target.txt", no_overwrite=True)
+except FileExistsError:
+    pass  # Existing effective target was left unchanged.
+# SyncSandboxInstance: same method and keyword, without await.
+```
+
+With `no_overwrite`, the sandbox API copies in one request (`POST /filesystem-copy`) and
+creates every entry exclusively, so there is no check-then-write race. Like `cp -r`, an
+existing destination directory (or symlink to one) is a container: the protected target is
+its child named after the source. An existing target, including an empty directory or a
+dangling symlink, is a conflict and is left unchanged; directories are never merged.
+
+The copy is not a transaction: if it fails part-way, entries it already created remain, and
+a retry conflicts with them. Source symlinks are copied as symlinks; special files are refused.
+`max_wait` bounds the request (`-1` waits indefinitely); past it `cp` raises `TimeoutError`
+while the sandbox may still be copying. It needs a sandbox image whose API has the copy
+endpoint and raises `RuntimeError` on older ones, never falling back to an overwriting copy.
+
+`read_tree` reads every file under a directory, with its content, in one request and returns the
+sandbox API's `Directory`. `SyncSandboxInstance` has the same method, without `await`.
+
+```python
+import asyncio
+
+from blaxel.core import SandboxInstance
+
+
+async def main():
+    sandbox = await SandboxInstance.get("my-sandbox")
+    tree = await sandbox.fs.read_tree(
+        "/app/schemas", patterns=["*.json"], exclude_dirs=["node_modules"], max_files=20
+    )
+    for file in tree.files:
+        print(file.path, file.content)  # /app/schemas/nested/About.json {...}
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
+```
+
+`files` lists every matching file below the path, with full paths, and `subdirectories` every
+directory. `patterns` are globs on file names, `exclude_dirs` skips directories by name and
+`exclude_hidden` skips dot-entries; nothing is excluded by default. If more than `max_files`
+(default 10000) files match or they hold more than `max_bytes` (default 32 MiB), the request fails
+with a 422 `ResponseError` and nothing partial is returned. Only regular files (and symlinks to
+them) carry `content`, as UTF-8 text. It needs a sandbox image whose API supports recursive tree
+reads and raises `RuntimeError` on older ones.
+
+#### Drives
+
+Pass `mount_drives` to mount drives on the sandbox. Drives are looked up or created while the sandbox is being created (up to 5 at a time), and each is mounted once both it and the sandbox are ready. Give `drive_name` for a drive that already exists, or `create` for a new one (a named drive is reused if it already exists). New drives are created in the region the sandbox request sends (`region`, or `BL_REGION`); without one, they are created once the sandbox exists, in its region. An existing drive must be in the sandbox's region too. `SyncSandboxInstance` takes the same argument.
+
+```python
+import asyncio
+from blaxel.core import SandboxInstance
+
+async def main():
+    config = {"image": "blaxel/base-image:latest", "region": "us-was-1"}
+
+    sandbox = await SandboxInstance.create(
+        config,
+        mount_drives=[{"create": {"name": "app-data"}, "mount_path": "/mnt/data"}],
+    )
+    await sandbox.fs.write("/mnt/data/hello.txt", "hello")
+
+    # A second sandbox can mount the same drive by name.
+    reader = await SandboxInstance.create(
+        config,
+        mount_drives=[{"drive_name": "app-data", "mount_path": "/mnt/data", "read_only": True}],
+    )
+    print(await reader.fs.read("/mnt/data/hello.txt"))  # hello
+
+asyncio.run(main())
+```
+
+Each entry also takes `drive_path` (a sub-folder of the drive). With `create_if_not_exists`, a new drive needs a `name`. If anything fails, the drives this call created under a generated name (no `name` given) and did not mount are deleted; a drive created under a name you chose is never deleted, since a concurrent call may be using it, and is listed in `created_drives` instead. If a drive can't be set up or mounted, `create` raises `SandboxDriveSetupError` with the `sandbox`, the `drive_names` left in place, the `created_drives` among them that this call created (or may have created, if a response was lost) and the original error as `__cause__`; the sandbox and the mounts made so far are kept. If the sandbox itself can't be created, its error is raised, wrapped in a `SandboxDriveSetupError` without a `sandbox` only if a drive created for it is left in place.
+
 #### Volumes
 
 Persist data by attaching and using volumes:
@@ -307,6 +446,95 @@ async def main():
 if __name__ == "__main__":
     asyncio.run(main())
 ```
+
+#### Proxy secrets
+
+Workspace secrets are write-only values the egress proxy substitutes for `{{SECRET:name}}` references in a sandbox's routing. Each secret only resolves toward its `destinations` (at least one host, optionally followed by a path glob); the value is never returned by the API:
+
+```python
+import asyncio
+from blaxel.core import SecretInstance
+
+async def main():
+    # Create the secret, or store a new version if it already exists
+    secret = await SecretInstance.set(
+        "stripe-key", "sk_live_...", destinations=["api.stripe.com", "api.example.com/v1/*"]
+    )
+    print(secret.name, secret.destinations, secret.status)  # status: PENDING until every region has it
+
+    # List secrets (names, destinations, delivery status and timestamps only)
+    for listed in await SecretInstance.list():
+        print(listed.name, listed.destinations, listed.updated_at)
+
+    # Delete the secret and all of its versions
+    await SecretInstance.delete("stripe-key")
+
+if __name__ == "__main__":
+    asyncio.run(main())
+```
+
+### Error handling
+
+The SDK's typed API exceptions share a `BlaxelError` base, in both async and sync clients. `ResponseError`, `SandboxAPIError`, `SandboxCreationTimeoutError`, `DriveAPIError`, `VolumeAPIError`, `SnapshotAPIError`, `ApplicationAPIError`, and generated-client `UnexpectedStatus` / `APIStatusError` subclasses keep their existing messages, fields, and `except` behavior.
+
+| Field | Meaning |
+| --- | --- |
+| `status` | HTTP status of the failing response, or `None` |
+| `code` | Machine-readable code when the backend sends one, a newer string, or the numeric HTTP status in a generic `{ "error", "code" }` body; existing resource wrappers keep their legacy string `.code` (the wire code is in `.body`) |
+| `message` | Existing exception message, also available through `str(err)` |
+| `request_id` | Request ID to quote to Blaxel support (`X-Cf-Request-Id`, then `X-Amz-Cf-Id`, then `CF-Ray`), or `None` |
+| `retryable` | Backend retry hint, or `None` when absent; generated status errors also retain their existing `Retry-After` behavior |
+| `action` / `do_not` / `docs_url` | Backend guidance and related documentation, or `None` when absent |
+| `origin` / `timestamp` | Backend error origin and ISO-8601 timestamp, or `None` when absent |
+| `feature` | Key of the workspace feature a `FEATURE_NOT_ENABLED` error names (for example `"fork"`), or `None` |
+| `body` / `response` | Parsed response body (or non-JSON text) and response diagnostics, when available; `ResponseError` keeps its original `httpx.Response`, while other classes use request-free snapshots |
+
+```python
+from blaxel.core import BlaxelError, SandboxInstance, is_blaxel_error
+
+try:
+    sandbox = await SandboxInstance.create({"name": "my-sandbox", "region": "us-pdx-1"})
+except BlaxelError as err:
+    if is_blaxel_error(err, "QUOTA_EXCEEDED"):
+        pass  # wait for capacity, then retry
+    elif is_blaxel_error(err, ["SANDBOX_ALREADY_EXISTS", "SANDBOX_DELETION_IN_PROGRESS"]):
+        pass  # the name is taken
+    elif err.status in (401, 403):
+        pass  # check the API key and workspace
+    else:
+        print(err.status, err.code, err.message, err.request_id)
+    raise
+```
+
+Some features are enabled per workspace, such as snapshots and forks. Calling one the workspace doesn't have fails with HTTP 403 and code `FEATURE_NOT_ENABLED`, which is not a role or credential problem: `is_feature_not_enabled_error(err, "fork")` recognizes it, and `err.feature` holds the key. To check first, read the workspace's features: the response lists only the enabled ones, by the same key.
+
+```python
+from blaxel.core import BlaxelError, is_feature_not_enabled_error
+from blaxel.core.client.api.workspaces.get_workspace_features import asyncio as get_workspace_features
+from blaxel.core.client.client import client
+from blaxel.core.client.models import GetWorkspaceFeaturesResponse200
+
+features = await get_workspace_features(client=client)
+if not isinstance(features, GetWorkspaceFeaturesResponse200):
+    raise RuntimeError(f"could not read the workspace features: {features}")
+fork_enabled = bool((features.to_dict().get("features") or {}).get("fork"))
+
+if fork_enabled:
+    try:
+        await sandbox.snapshots.create()
+    except BlaxelError as err:
+        if not is_feature_not_enabled_error(err, "fork"):
+            raise
+        # the feature was turned off since the check: continue without snapshots
+```
+
+`BlaxelErrorCode` is a `Literal` listing the same known backend codes as the TypeScript SDK. A newer backend can send a code this SDK does not list yet, so keep a fallback branch. The body shapes are exported as `BlaxelApiErrorBody`, `BlaxelActionErrorBody`, `BlaxelPlatformErrorBody`, and `BlaxelSandboxApiErrorBody` (`TypedDict` types). Network failures, cancellation, client-side validation, and missing credentials keep their original exception types.
+
+`ResponseError.response` keeps the original `httpx.Response` object, exactly as before: its identity and existing request/URL access are unchanged. Its existing `data` object also retains its identity and mutation behavior.
+
+Only newly retained responses—on the `BlaxelError` base for other classes, resource wrappers, generated status errors, and returned generated error models—use request-free snapshots. These retain status, response headers, decoded content, and reason/version metadata, but not the outgoing request, request headers, URL, redirect history, or transport objects. Request/URL access is unavailable only on these snapshots; use `err.request_id` for support diagnostics. The original HTTP response is not modified.
+
+This is additive: low-level generated calls that return modeled `Error`, `SandboxError`, or `ErrorResponse` values still return them, rather than raising. Documented error branches returning `None` and generated schema-parse failures also retain their existing behavior. Likewise, `raise_on_unexpected_status=False` still suppresses undocumented-status exceptions. High-level methods that returned error values before this change still do so; this base class does not introduce a global raise-on-error policy.
 
 ### Batch jobs
 
@@ -530,6 +758,25 @@ For more information, refer to [our documentation](https://docs.blaxel.ai/Securi
 ## Requirements
 
 - Python 3.9 or later
+
+### Observing a process after a connection error
+
+Give the command a name before starting it so you can reconnect using the existing API:
+
+```python
+await sandbox.process.exec({"name": "my-command", "command": "python worker.py", "wait_for_completion": False})
+result = await sandbox.process.wait("my-command", max_wait=60_000)
+```
+
+`wait` retries temporary network/HTTP errors and returns only a terminal process
+state. Set `max_wait=-1` to wait indefinitely, while still allowing async cancellation.
+Authentication and missing-process errors propagate. Timeout or async
+cancellation stops observation, not the command: call `wait` again to reconnect,
+or use `kill`/`stop` explicitly. Never repeat `exec` to recover an existing command.
+Sync waits apply the remaining deadline to HTTP timeouts and reject late results;
+a server continuously sending bytes can exceed that deadline because sync HTTP
+timeouts apply per network operation.
+
 
 ## Contributing
 

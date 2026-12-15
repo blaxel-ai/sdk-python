@@ -1,11 +1,11 @@
 import asyncio
-import random
 import time
 from collections.abc import Awaitable, Callable, Iterator
 from typing import TypeVar
 
 import httpx
 
+from ..common.backoff import backoff_delay_seconds
 from ..common.settings import settings
 
 T = TypeVar("T")
@@ -87,16 +87,14 @@ def is_transient_reset_error(error: BaseException) -> bool:
     return any(marker in message for message in messages for marker in TRANSIENT_RESET_MARKERS)
 
 
-def _backoff_delay_seconds(
-    attempt: int,
-    base_delay_seconds: float,
-    max_delay_seconds: float,
-) -> float:
-    if base_delay_seconds <= 0 or max_delay_seconds <= 0:
-        return 0
-    exponential = base_delay_seconds * (2 ** (attempt - 1))
-    capped = min(exponential, max_delay_seconds)
-    return capped + random.uniform(0, base_delay_seconds)
+def is_retryable_read_error(error: Exception) -> bool:
+    """Temporary failures that a bounded process status poll can observe again."""
+    status = getattr(getattr(error, "response", None), "status_code", None)
+    return (
+        status in {408, 429, 500, 502, 503, 504}
+        or isinstance(error, TimeoutError | asyncio.TimeoutError)
+        or is_transient_reset_error(error)
+    )
 
 
 async def retry_on_transient_reset_async(
@@ -115,7 +113,7 @@ async def retry_on_transient_reset_async(
             attempt += 1
             if retry_budget <= 0 or attempt > retry_budget or not is_transient_reset_error(error):
                 raise
-            delay = _backoff_delay_seconds(attempt, base_delay_seconds, max_delay_seconds)
+            delay = backoff_delay_seconds(attempt, base_delay_seconds, max_delay_seconds)
             if delay:
                 await asyncio.sleep(delay)
 
@@ -136,6 +134,6 @@ def retry_on_transient_reset(
             attempt += 1
             if retry_budget <= 0 or attempt > retry_budget or not is_transient_reset_error(error):
                 raise
-            delay = _backoff_delay_seconds(attempt, base_delay_seconds, max_delay_seconds)
+            delay = backoff_delay_seconds(attempt, base_delay_seconds, max_delay_seconds)
             if delay:
                 time.sleep(delay)

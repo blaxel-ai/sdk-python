@@ -4,24 +4,189 @@ import asyncio
 import hashlib
 import io
 import json
+import re
 import shutil
 import tempfile
 import time
+import warnings
 import zipfile
 from dataclasses import dataclass, field
 from http import HTTPStatus
 from pathlib import Path
-from typing import Callable, List
+from typing import Any, Callable, List
+from urllib.parse import parse_qs, urlsplit
 
 import httpx
 from dockerfile_parse import DockerfileParser  # type: ignore[import-untyped]
 
+from ..client.api.images import list_image_tags, list_images
 from ..client.client import client
-from ..client.models import Metadata, MetadataLabels, Sandbox, SandboxRuntime, SandboxSpec
+from ..client.models import (
+    ImageSummary,
+    ImageTag,
+    ListImageTagsSort,
+    Metadata,
+    MetadataLabels,
+    Sandbox,
+    SandboxRuntime,
+    SandboxSpec,
+)
+from ..client.pagination import (
+    AsyncPaginatedList,
+    PaginatedList,
+    make_async_paginated_list,
+    make_paginated_list,
+    normalize_cursor,
+)
 from ..client.types import Response
+from ..common.backoff import poll_delay_seconds
 
 SANDBOX_API_IMAGE = "ghcr.io/blaxel-ai/sandbox"
 SANDBOX_API_PATH = "/usr/local/bin/sandbox-api"
+
+# Build settings travel as sandbox labels. The control plane signs the allowed
+# ones into the upload URL, and the upload must send them back as matching
+# x-amz-meta-* headers or storage rejects it.
+BUILD_UPLOAD_LABELS = (
+    "x-blaxel-builder",
+    "x-blaxel-experimental",
+    "x-blaxel-build-memory",
+    "x-blaxel-build-volume",
+    "x-blaxel-build-region",
+    "x-blaxel-build-cache",
+)
+MAX_BUILD_UPLOAD_LABEL_VALUE = 64
+# The builder ignores a region that is not a resource name, so reject it here.
+BUILD_REGION_PATTERN = re.compile(r"[a-z0-9][a-z0-9-]{0,62}")
+# Where `bl deploy` puts registry credentials in the build context. The builder
+# pulls FROM images with them. The sandbox builder leaves the file out of the
+# image. On a workspace still on the older builder, until builds that carry the
+# file are routed to the sandbox builder, a COPY of the whole context copies it.
+BUILD_DOCKER_CONFIG_PATH = Path(".docker") / "config.json"
+
+
+def _build_size_label(
+    option: str, value: int | None, deprecated_value: int | None, minimum: int, maximum: int
+) -> str | None:
+    """Reads an option that also has a deprecated ``..._mb`` spelling."""
+    if value is not None and deprecated_value is not None:
+        raise ValueError(f"Set {option} or {option}_mb, not both")
+    if deprecated_value is not None:
+        warnings.warn(f"{option}_mb is deprecated; use {option}", DeprecationWarning, stacklevel=4)
+        option, value = f"{option}_mb", deprecated_value
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int) or not minimum <= value <= maximum:
+        raise ValueError(f"{option} must be an integer between {minimum} and {maximum} MB")
+    return str(value)
+
+
+def _build_labels(
+    build_memory: int | None,
+    build_volume: int | None,
+    build_memory_mb: int | None = None,
+    build_volume_mb: int | None = None,
+    build_region: str | None = None,
+) -> dict[str, str]:
+    labels: dict[str, str] = {}
+    memory = _build_size_label("build_memory", build_memory, build_memory_mb, 1, 32768)
+    if memory is not None:
+        labels["x-blaxel-build-memory"] = memory
+    # Keep an explicit 0: it asks for memory-backed scratch instead of the default.
+    volume = _build_size_label("build_volume", build_volume, build_volume_mb, 0, 131072)
+    if volume is not None:
+        labels["x-blaxel-build-volume"] = volume
+    if build_region is not None:
+        if not isinstance(build_region, str) or not BUILD_REGION_PATTERN.fullmatch(build_region):
+            raise ValueError("build_region must be a region name such as us-was-1")
+        labels["x-blaxel-build-region"] = build_region
+    return labels
+
+
+def _build_upload_metadata(response: Response[Sandbox], sent: dict[str, str]) -> dict[str, str]:
+    """Sign-matching headers come from the labels the control plane stored,
+    which can include build settings already on an existing sandbox."""
+    labels: dict = sent
+    try:
+        stored = (json.loads(response.content).get("metadata") or {}).get("labels")
+        if isinstance(stored, dict):
+            labels = stored
+    except (json.JSONDecodeError, ValueError, AttributeError):
+        pass
+    return {
+        name: value
+        for name in BUILD_UPLOAD_LABELS
+        if isinstance(value := labels.get(name), str)
+        and value
+        and len(value) <= MAX_BUILD_UPLOAD_LABEL_VALUE
+    }
+
+
+def _signed_build_metadata(
+    upload_url: str, response: Response[Sandbox], requested: dict[str, str]
+) -> tuple[dict[str, str], list[str]]:
+    """Build metadata the upload URL was signed for, and requested settings it was not.
+
+    Storage rejects headers the URL was not signed for, so unsigned ones are dropped.
+    """
+    metadata = _build_upload_metadata(response, requested)
+    query = parse_qs(urlsplit(upload_url).query)
+    signed_headers = query.get("X-Amz-SignedHeaders") or query.get("X-Goog-SignedHeaders")
+    if signed_headers:
+        signed = {header.strip().lower() for header in signed_headers[0].split(";")}
+        metadata = {k: v for k, v in metadata.items() if f"x-amz-meta-{k}" in signed}
+    return metadata, [name for name in requested if name not in metadata]
+
+
+def _check_upload_response(response: Response[Sandbox], upload_url: str | None) -> str:
+    if response.status_code.value >= 400:
+        raise RuntimeError(
+            f"Failed to create sandbox: {response.status_code.value} - {response.content.decode()}"
+        )
+    if not upload_url:
+        raise RuntimeError("No upload URL returned from API")
+    return upload_url
+
+
+def _build_docker_config(docker_config: str | dict[str, Any] | None) -> bytes | None:
+    """Registry credentials for the build as Docker config.json bytes.
+
+    Errors never include the value: it holds credentials.
+    """
+    if docker_config is None:
+        return None
+    if isinstance(docker_config, str):
+        try:
+            docker_config = json.loads(docker_config)
+        except json.JSONDecodeError:
+            raise ValueError("docker_config must be Docker config.json text") from None
+    if not isinstance(docker_config, dict) or not isinstance(docker_config.get("auths"), dict):
+        raise ValueError(
+            'docker_config must be a Docker config.json object: {"auths": {"<registry>": '
+            '{"auth": "<base64 user:password>"}}}'
+        )
+    return json.dumps(docker_config).encode()
+
+
+def _write_build_docker_config(build_dir: Path, docker_config: bytes | None) -> None:
+    if docker_config is None:
+        return
+    path = build_dir / BUILD_DOCKER_CONFIG_PATH
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(docker_config)
+
+
+def _unsigned_build_settings_error(missing: list[str]) -> RuntimeError:
+    return RuntimeError(
+        f"The platform did not accept build settings {', '.join(missing)}; retry without them"
+    )
+
+
+def _upload_headers(metadata: dict[str, str] | None) -> dict[str, str]:
+    headers = {"Content-Type": "application/zip"}
+    for name, value in (metadata or {}).items():
+        headers[f"x-amz-meta-{name}"] = value
+    return headers
 
 
 @dataclass
@@ -106,6 +271,142 @@ class ImageInstance:
 
     def __init__(self, context: ImageBuildContext):
         self._context = context
+
+    @classmethod
+    def list(
+        cls,
+        *,
+        limit: int = 50,
+        cursor: str | None = None,
+        sort: str = "name:asc",
+        q: str | None = None,
+    ) -> PaginatedList[ImageSummary]:
+        """List one page of image summaries, without fetching their tags."""
+        page = list_images.sync(
+            client=client,
+            limit=limit,
+            cursor=normalize_cursor(cursor),
+            sort=sort,
+            q=normalize_cursor(q),
+        )
+        return make_paginated_list(
+            page,
+            mapper=lambda image: image,
+            fetch_next=lambda next_cursor: cls.list(
+                limit=limit,
+                cursor=next_cursor,
+                sort=sort,
+                q=q,
+            ),
+        )
+
+    @classmethod
+    async def list_async(
+        cls,
+        *,
+        limit: int = 50,
+        cursor: str | None = None,
+        sort: str = "name:asc",
+        q: str | None = None,
+    ) -> AsyncPaginatedList[ImageSummary]:
+        """List one page of image summaries asynchronously."""
+        page = await list_images.asyncio(
+            client=client,
+            limit=limit,
+            cursor=normalize_cursor(cursor),
+            sort=sort,
+            q=normalize_cursor(q),
+        )
+        return make_async_paginated_list(
+            page,
+            mapper=lambda image: image,
+            fetch_next=lambda next_cursor: cls.list_async(
+                limit=limit,
+                cursor=next_cursor,
+                sort=sort,
+                q=q,
+            ),
+        )
+
+    @classmethod
+    def list_tags(
+        cls,
+        resource_type: str,
+        image_name: str,
+        *,
+        limit: int = 50,
+        cursor: str | None = None,
+        sort: ListImageTagsSort = ListImageTagsSort.NAMEASC,
+        q: str | None = None,
+        name: str | None = None,
+        source_workspace: str | None = None,
+    ) -> PaginatedList[ImageTag]:
+        """List one page of tags; source_workspace selects a shared image's owner."""
+        page = list_image_tags.sync(
+            resource_type,
+            image_name,
+            client=client,
+            limit=limit,
+            cursor=normalize_cursor(cursor),
+            sort=sort,
+            q=normalize_cursor(q),
+            name=normalize_cursor(name),
+            source_workspace=normalize_cursor(source_workspace),
+        )
+        return make_paginated_list(
+            page,
+            mapper=lambda tag: tag,
+            fetch_next=lambda next_cursor: cls.list_tags(
+                resource_type,
+                image_name,
+                limit=limit,
+                cursor=next_cursor,
+                sort=sort,
+                q=q,
+                name=name,
+                source_workspace=source_workspace,
+            ),
+        )
+
+    @classmethod
+    async def list_tags_async(
+        cls,
+        resource_type: str,
+        image_name: str,
+        *,
+        limit: int = 50,
+        cursor: str | None = None,
+        sort: ListImageTagsSort = ListImageTagsSort.NAMEASC,
+        q: str | None = None,
+        name: str | None = None,
+        source_workspace: str | None = None,
+    ) -> AsyncPaginatedList[ImageTag]:
+        """List one page of tags asynchronously, without loading all tags."""
+        page = await list_image_tags.asyncio(
+            resource_type,
+            image_name,
+            client=client,
+            limit=limit,
+            cursor=normalize_cursor(cursor),
+            sort=sort,
+            q=normalize_cursor(q),
+            name=normalize_cursor(name),
+            source_workspace=normalize_cursor(source_workspace),
+        )
+        return make_async_paginated_list(
+            page,
+            mapper=lambda tag: tag,
+            fetch_next=lambda next_cursor: cls.list_tags_async(
+                resource_type,
+                image_name,
+                limit=limit,
+                cursor=next_cursor,
+                sort=sort,
+                q=q,
+                name=name,
+                source_workspace=source_workspace,
+            ),
+        )
 
     def _clone_context(self) -> ImageBuildContext:
         """Create a copy of the current context."""
@@ -804,19 +1105,24 @@ class ImageInstance:
         zip_buffer.seek(0)
         return zip_buffer.getvalue()
 
-    def _create_sandbox_payload(self, name: str, memory: int = 4096) -> Sandbox:
+    def _create_sandbox_payload(
+        self, name: str, memory: int = 4096, build_labels: dict[str, str] | None = None
+    ) -> Sandbox:
         """
         Create the sandbox payload for deployment.
 
         Args:
             name: Name for the sandbox
             memory: Memory in MB (default 4096)
+            build_labels: Build settings labels signed into the upload
 
         Returns:
             Sandbox object
         """
         labels = MetadataLabels()
         labels["x-blaxel-auto-generated"] = "true"
+        for key, value in (build_labels or {}).items():
+            labels[key] = value
 
         metadata = Metadata(
             name=name,
@@ -944,20 +1250,23 @@ class ImageInstance:
 
         return result, upload_url
 
-    def _upload_zip_sync(self, upload_url: str, zip_content: bytes) -> None:
+    def _upload_zip_sync(
+        self, upload_url: str, zip_content: bytes, metadata: dict[str, str] | None = None
+    ) -> None:
         """
         Upload the zip file to the given URL.
 
         Args:
             upload_url: URL to upload to
             zip_content: Zip file content
+            metadata: Object metadata the upload URL was signed for
         """
         # Use a standalone client for upload (not the Blaxel client)
         with httpx.Client() as http_client:
             response = http_client.put(
                 upload_url,
                 content=zip_content,
-                headers={"Content-Type": "application/zip"},
+                headers=_upload_headers(metadata),
                 timeout=300.0,  # 5 minute timeout for uploads
             )
             if response.status_code >= 400:
@@ -965,19 +1274,22 @@ class ImageInstance:
                     f"Upload failed with status {response.status_code}: {response.text}"
                 )
 
-    async def _upload_zip(self, upload_url: str, zip_content: bytes) -> None:
+    async def _upload_zip(
+        self, upload_url: str, zip_content: bytes, metadata: dict[str, str] | None = None
+    ) -> None:
         """
         Upload the zip file to the given URL (async).
 
         Args:
             upload_url: URL to upload to
             zip_content: Zip file content
+            metadata: Object metadata the upload URL was signed for
         """
         async with httpx.AsyncClient() as http_client:
             response = await http_client.put(
                 upload_url,
                 content=zip_content,
-                headers={"Content-Type": "application/zip"},
+                headers=_upload_headers(metadata),
                 timeout=300.0,  # 5 minute timeout for uploads
             )
             if response.status_code >= 400:
@@ -1038,7 +1350,9 @@ class ImageInstance:
         Args:
             name: Sandbox name
             timeout: Maximum time to wait in seconds (default 15 minutes)
-            poll_interval: Time between status checks in seconds
+            poll_interval: Delay between status checks in seconds until the build
+                is seen running; later checks back off to at most 30 seconds
+                plus a random jitter of up to one interval, never below this
             on_status_change: Optional callback for status changes
 
         Returns:
@@ -1053,7 +1367,8 @@ class ImageInstance:
         terminal_states = {"DEPLOYED", "FAILED", "TERMINATED"}
         build_started = False
 
-        while time.time() - start_time < timeout:
+        attempt = 0
+        while True:
             status = self._get_sandbox_status_sync(name)
 
             if status and status != last_status:
@@ -1075,7 +1390,12 @@ class ImageInstance:
                 if status == "DEPLOYED" and build_started:
                     return status
 
-            time.sleep(poll_interval)
+            remaining = timeout - (time.time() - start_time)
+            if remaining <= 0:
+                break
+            if build_started:
+                attempt += 1
+            time.sleep(min(poll_delay_seconds(attempt, poll_interval), remaining))
 
         raise TimeoutError(f"Deployment timed out after {timeout} seconds")
 
@@ -1092,7 +1412,9 @@ class ImageInstance:
         Args:
             name: Sandbox name
             timeout: Maximum time to wait in seconds (default 15 minutes)
-            poll_interval: Time between status checks in seconds
+            poll_interval: Delay between status checks in seconds until the build
+                is seen running; later checks back off to at most 30 seconds
+                plus a random jitter of up to one interval, never below this
             on_status_change: Optional callback for status changes
 
         Returns:
@@ -1107,7 +1429,8 @@ class ImageInstance:
         terminal_states = {"DEPLOYED", "FAILED", "TERMINATED"}
         build_started = False
 
-        while time.time() - start_time < timeout:
+        attempt = 0
+        while True:
             status = await self._get_sandbox_status(name)
 
             if status and status != last_status:
@@ -1129,7 +1452,12 @@ class ImageInstance:
                 if status == "DEPLOYED" and build_started:
                     return status
 
-            await asyncio.sleep(poll_interval)
+            remaining = timeout - (time.time() - start_time)
+            if remaining <= 0:
+                break
+            if build_started:
+                attempt += 1
+            await asyncio.sleep(min(poll_delay_seconds(attempt, poll_interval), remaining))
 
         raise TimeoutError(f"Deployment timed out after {timeout} seconds")
 
@@ -1140,6 +1468,12 @@ class ImageInstance:
         timeout: float = 900.0,
         on_status_change: Callable[[str], None] | None = None,
         sandbox_version: str = "latest",
+        build_memory: int | None = None,
+        build_volume: int | None = None,
+        build_memory_mb: int | None = None,
+        build_volume_mb: int | None = None,
+        build_region: str | None = None,
+        docker_config: str | dict[str, Any] | None = None,
     ) -> Sandbox:
         """
         Build and deploy the image as a sandbox.
@@ -1156,8 +1490,28 @@ class ImageInstance:
             name: Name for the sandbox
             memory: Memory in MB (default 4096)
             timeout: Maximum time to wait for deployment in seconds (default 15 minutes)
+                The build status is read every few seconds at first, then less
+                often as the build runs (at most every 30 seconds plus a random
+                jitter of up to one poll interval).
             on_status_change: Optional callback called when status changes
             sandbox_version: Version of sandbox-api to use (default "latest")
+            build_memory: Memory of the environment the image is built in, in MB
+                (1-32768). Same as `bl push --memory`; does not change `memory`.
+            build_volume: Disk attached to the build for its intermediate layers, in MB
+                (0-131072). Same as `bl push --volume`; 0 builds in memory.
+            build_memory_mb: Deprecated; use build_memory.
+            build_volume_mb: Deprecated; use build_volume.
+            build_region: Region the image is built in, such as "us-was-1". Same as
+                [build].region in blaxel.toml; defaults to the platform's build region.
+            docker_config: Registry credentials the build pulls FROM images with, in
+                Docker config.json format (``{"auths": {"ghcr.io": {"auth": "<base64
+                user:token>"}}}``), as a dict or JSON text. Same as ``bl deploy
+                --registry-cred``; use it for private images or to avoid Docker Hub
+                pull rate limits. The sandbox builder keeps the credentials out of
+                the image. Builds that carry them are being moved onto it; until
+                that reaches a workspace still on the older builder, a Dockerfile
+                step there that copies the whole build context also copies
+                ``.docker/config.json``.
 
         Returns:
             The deployed Sandbox object
@@ -1166,6 +1520,11 @@ class ImageInstance:
             RuntimeError: If deployment fails
             TimeoutError: If deployment times out
         """
+        build_labels = _build_labels(
+            build_memory, build_volume, build_memory_mb, build_volume_mb, build_region
+        )
+        build_docker_config = _build_docker_config(docker_config)
+
         # Prepare image for sandbox deployment (add sandbox-api and entrypoint)
         prepared_image = self._prepare_for_sandbox(sandbox_version)
 
@@ -1173,25 +1532,29 @@ class ImageInstance:
         build_dir = prepared_image.write_temp()
 
         try:
+            _write_build_docker_config(build_dir, build_docker_config)
+
             # Create zip
             zip_content = self._create_zip(build_dir)
 
             # Create sandbox payload
-            sandbox_payload = self._create_sandbox_payload(name, memory)
+            sandbox_payload = self._create_sandbox_payload(name, memory, build_labels)
 
             # Create/update sandbox and get upload URL
             response, upload_url = self._create_sandbox_with_upload_sync(sandbox_payload)
-
-            if response.status_code.value >= 400:
-                raise RuntimeError(
-                    f"Failed to create sandbox: {response.status_code.value} - {response.content.decode()}"
-                )
-
-            if not upload_url:
-                raise RuntimeError("No upload URL returned from API")
+            upload_url = _check_upload_response(response, upload_url)
+            metadata, missing = _signed_build_metadata(upload_url, response, build_labels)
+            if missing:
+                # Creating a sandbox can return a URL without the build settings
+                # signed; asking again updates the now existing sandbox, which does.
+                response, upload_url = self._create_sandbox_with_upload_sync(sandbox_payload)
+                upload_url = _check_upload_response(response, upload_url)
+                metadata, missing = _signed_build_metadata(upload_url, response, build_labels)
+                if missing:
+                    raise _unsigned_build_settings_error(missing)
 
             # Upload the zip
-            self._upload_zip_sync(upload_url, zip_content)
+            self._upload_zip_sync(upload_url, zip_content, metadata)
 
             # Wait for deployment to complete
             self._wait_for_deployment_sync(name, timeout=timeout, on_status_change=on_status_change)
@@ -1223,6 +1586,12 @@ class ImageInstance:
         timeout: float = 900.0,
         on_status_change: Callable[[str], None] | None = None,
         sandbox_version: str = "latest",
+        build_memory: int | None = None,
+        build_volume: int | None = None,
+        build_memory_mb: int | None = None,
+        build_volume_mb: int | None = None,
+        build_region: str | None = None,
+        docker_config: str | dict[str, Any] | None = None,
     ) -> Sandbox:
         """
         Build and deploy the image as a sandbox (async).
@@ -1239,8 +1608,28 @@ class ImageInstance:
             name: Name for the sandbox
             memory: Memory in MB (default 4096)
             timeout: Maximum time to wait for deployment in seconds (default 15 minutes)
+                The build status is read every few seconds at first, then less
+                often as the build runs (at most every 30 seconds plus a random
+                jitter of up to one poll interval).
             on_status_change: Optional callback called when status changes
             sandbox_version: Version of sandbox-api to use (default "latest")
+            build_memory: Memory of the environment the image is built in, in MB
+                (1-32768). Same as `bl push --memory`; does not change `memory`.
+            build_volume: Disk attached to the build for its intermediate layers, in MB
+                (0-131072). Same as `bl push --volume`; 0 builds in memory.
+            build_memory_mb: Deprecated; use build_memory.
+            build_volume_mb: Deprecated; use build_volume.
+            build_region: Region the image is built in, such as "us-was-1". Same as
+                [build].region in blaxel.toml; defaults to the platform's build region.
+            docker_config: Registry credentials the build pulls FROM images with, in
+                Docker config.json format (``{"auths": {"ghcr.io": {"auth": "<base64
+                user:token>"}}}``), as a dict or JSON text. Same as ``bl deploy
+                --registry-cred``; use it for private images or to avoid Docker Hub
+                pull rate limits. The sandbox builder keeps the credentials out of
+                the image. Builds that carry them are being moved onto it; until
+                that reaches a workspace still on the older builder, a Dockerfile
+                step there that copies the whole build context also copies
+                ``.docker/config.json``.
 
         Returns:
             The deployed Sandbox object
@@ -1249,6 +1638,11 @@ class ImageInstance:
             RuntimeError: If deployment fails
             TimeoutError: If deployment times out
         """
+        build_labels = _build_labels(
+            build_memory, build_volume, build_memory_mb, build_volume_mb, build_region
+        )
+        build_docker_config = _build_docker_config(docker_config)
+
         # Prepare image for sandbox deployment (add sandbox-api and entrypoint)
         prepared_image = self._prepare_for_sandbox(sandbox_version)
 
@@ -1256,25 +1650,29 @@ class ImageInstance:
         build_dir = prepared_image.write_temp()
 
         try:
+            _write_build_docker_config(build_dir, build_docker_config)
+
             # Create zip (sync, as it's file I/O)
             zip_content = self._create_zip(build_dir)
 
             # Create sandbox payload
-            sandbox_payload = self._create_sandbox_payload(name, memory)
+            sandbox_payload = self._create_sandbox_payload(name, memory, build_labels)
 
             # Create/update sandbox and get upload URL
             response, upload_url = await self._create_sandbox_with_upload(sandbox_payload)
-
-            if response.status_code.value >= 400:
-                raise RuntimeError(
-                    f"Failed to create sandbox: {response.status_code.value} - {response.content.decode()}"
-                )
-
-            if not upload_url:
-                raise RuntimeError("No upload URL returned from API")
+            upload_url = _check_upload_response(response, upload_url)
+            metadata, missing = _signed_build_metadata(upload_url, response, build_labels)
+            if missing:
+                # Creating a sandbox can return a URL without the build settings
+                # signed; asking again updates the now existing sandbox, which does.
+                response, upload_url = await self._create_sandbox_with_upload(sandbox_payload)
+                upload_url = _check_upload_response(response, upload_url)
+                metadata, missing = _signed_build_metadata(upload_url, response, build_labels)
+                if missing:
+                    raise _unsigned_build_settings_error(missing)
 
             # Upload the zip
-            await self._upload_zip(upload_url, zip_content)
+            await self._upload_zip(upload_url, zip_content, metadata)
 
             # Wait for deployment to complete
             await self._wait_for_deployment(
