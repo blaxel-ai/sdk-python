@@ -1,5 +1,6 @@
 from http import HTTPStatus
-from typing import Any, Union
+from typing import Any
+from urllib.parse import quote
 
 import httpx
 
@@ -14,10 +15,11 @@ def _get_kwargs(
     path: str,
     *,
     query: str,
-    case_sensitive: Union[Unset, bool] = UNSET,
-    max_results: Union[Unset, int] = UNSET,
-    file_pattern: Union[Unset, str] = UNSET,
-    exclude_dirs: Union[Unset, str] = UNSET,
+    case_sensitive: bool | Unset = UNSET,
+    max_results: int | Unset = UNSET,
+    file_pattern: str | Unset = UNSET,
+    exclude_dirs: str | Unset = UNSET,
+    context_lines: int | Unset = UNSET,
 ) -> dict[str, Any]:
     params: dict[str, Any] = {}
 
@@ -31,11 +33,15 @@ def _get_kwargs(
 
     params["excludeDirs"] = exclude_dirs
 
+    params["contextLines"] = context_lines
+
     params = {k: v for k, v in params.items() if v is not UNSET and v is not None}
 
     _kwargs: dict[str, Any] = {
         "method": "get",
-        "url": f"/filesystem-content-search/{path}",
+        "url": "/filesystem-content-search/{path}".format(
+            path=quote(str(path), safe=""),
+        ),
         "params": params,
     }
 
@@ -44,26 +50,30 @@ def _get_kwargs(
 
 def _parse_response(
     *, client: Client, response: httpx.Response
-) -> Union[ContentSearchResponse, ErrorResponse] | None:
+) -> ContentSearchResponse | ErrorResponse | None:
     if response.status_code == 200:
         response_200 = ContentSearchResponse.from_dict(response.json())
 
         return response_200
+
     if response.status_code == 400:
-        response_400 = ErrorResponse.from_dict(response.json())
+        response_400 = errors.parse_error(response, ErrorResponse.from_dict)
 
         errors.retain_response(response_400, response)
         return response_400
+
     if response.status_code == 422:
-        response_422 = ErrorResponse.from_dict(response.json())
+        response_422 = errors.parse_error(response, ErrorResponse.from_dict)
 
         errors.retain_response(response_422, response)
         return response_422
+
     if response.status_code == 500:
-        response_500 = ErrorResponse.from_dict(response.json())
+        response_500 = errors.parse_error(response, ErrorResponse.from_dict)
 
         errors.retain_response(response_500, response)
         return response_500
+
     if client.raise_on_unexpected_status:
         raise errors.from_response(
             response.status_code, response.content, response.headers, response=response
@@ -74,7 +84,7 @@ def _parse_response(
 
 def _build_response(
     *, client: Client, response: httpx.Response
-) -> Response[Union[ContentSearchResponse, ErrorResponse]]:
+) -> Response[ContentSearchResponse | ErrorResponse]:
     return Response(
         status_code=HTTPStatus(response.status_code),
         content=response.content,
@@ -88,29 +98,32 @@ def sync_detailed(
     *,
     client: Client,
     query: str,
-    case_sensitive: Union[Unset, bool] = UNSET,
-    max_results: Union[Unset, int] = UNSET,
-    file_pattern: Union[Unset, str] = UNSET,
-    exclude_dirs: Union[Unset, str] = UNSET,
-) -> Response[Union[ContentSearchResponse, ErrorResponse]]:
+    case_sensitive: bool | Unset = UNSET,
+    max_results: int | Unset = UNSET,
+    file_pattern: str | Unset = UNSET,
+    exclude_dirs: str | Unset = UNSET,
+    context_lines: int | Unset = UNSET,
+) -> Response[ContentSearchResponse | ErrorResponse]:
     """Search for text content in files
 
-     Searches for text content inside files using ripgrep. Returns matching lines with context.
+     Searches for text content inside files. Returns each matching line, with the lines around it when
+    contextLines is set.
 
     Args:
         path (str):
         query (str):
-        case_sensitive (Union[Unset, bool]):
-        max_results (Union[Unset, int]):
-        file_pattern (Union[Unset, str]):
-        exclude_dirs (Union[Unset, str]):
+        case_sensitive (bool | Unset):
+        max_results (int | Unset):
+        file_pattern (str | Unset):
+        exclude_dirs (str | Unset):
+        context_lines (int | Unset):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Response[Union[ContentSearchResponse, ErrorResponse]]
+        Response[ContentSearchResponse | ErrorResponse]
     """
 
     kwargs = _get_kwargs(
@@ -120,6 +133,7 @@ def sync_detailed(
         max_results=max_results,
         file_pattern=file_pattern,
         exclude_dirs=exclude_dirs,
+        context_lines=context_lines,
     )
 
     response = client.get_httpx_client().request(
@@ -134,29 +148,32 @@ def sync(
     *,
     client: Client,
     query: str,
-    case_sensitive: Union[Unset, bool] = UNSET,
-    max_results: Union[Unset, int] = UNSET,
-    file_pattern: Union[Unset, str] = UNSET,
-    exclude_dirs: Union[Unset, str] = UNSET,
-) -> Union[ContentSearchResponse, ErrorResponse] | None:
+    case_sensitive: bool | Unset = UNSET,
+    max_results: int | Unset = UNSET,
+    file_pattern: str | Unset = UNSET,
+    exclude_dirs: str | Unset = UNSET,
+    context_lines: int | Unset = UNSET,
+) -> ContentSearchResponse | ErrorResponse | None:
     """Search for text content in files
 
-     Searches for text content inside files using ripgrep. Returns matching lines with context.
+     Searches for text content inside files. Returns each matching line, with the lines around it when
+    contextLines is set.
 
     Args:
         path (str):
         query (str):
-        case_sensitive (Union[Unset, bool]):
-        max_results (Union[Unset, int]):
-        file_pattern (Union[Unset, str]):
-        exclude_dirs (Union[Unset, str]):
+        case_sensitive (bool | Unset):
+        max_results (int | Unset):
+        file_pattern (str | Unset):
+        exclude_dirs (str | Unset):
+        context_lines (int | Unset):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Union[ContentSearchResponse, ErrorResponse]
+        ContentSearchResponse | ErrorResponse
     """
 
     return sync_detailed(
@@ -167,6 +184,7 @@ def sync(
         max_results=max_results,
         file_pattern=file_pattern,
         exclude_dirs=exclude_dirs,
+        context_lines=context_lines,
     ).parsed
 
 
@@ -175,29 +193,32 @@ async def asyncio_detailed(
     *,
     client: Client,
     query: str,
-    case_sensitive: Union[Unset, bool] = UNSET,
-    max_results: Union[Unset, int] = UNSET,
-    file_pattern: Union[Unset, str] = UNSET,
-    exclude_dirs: Union[Unset, str] = UNSET,
-) -> Response[Union[ContentSearchResponse, ErrorResponse]]:
+    case_sensitive: bool | Unset = UNSET,
+    max_results: int | Unset = UNSET,
+    file_pattern: str | Unset = UNSET,
+    exclude_dirs: str | Unset = UNSET,
+    context_lines: int | Unset = UNSET,
+) -> Response[ContentSearchResponse | ErrorResponse]:
     """Search for text content in files
 
-     Searches for text content inside files using ripgrep. Returns matching lines with context.
+     Searches for text content inside files. Returns each matching line, with the lines around it when
+    contextLines is set.
 
     Args:
         path (str):
         query (str):
-        case_sensitive (Union[Unset, bool]):
-        max_results (Union[Unset, int]):
-        file_pattern (Union[Unset, str]):
-        exclude_dirs (Union[Unset, str]):
+        case_sensitive (bool | Unset):
+        max_results (int | Unset):
+        file_pattern (str | Unset):
+        exclude_dirs (str | Unset):
+        context_lines (int | Unset):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Response[Union[ContentSearchResponse, ErrorResponse]]
+        Response[ContentSearchResponse | ErrorResponse]
     """
 
     kwargs = _get_kwargs(
@@ -207,6 +228,7 @@ async def asyncio_detailed(
         max_results=max_results,
         file_pattern=file_pattern,
         exclude_dirs=exclude_dirs,
+        context_lines=context_lines,
     )
 
     response = await client.get_async_httpx_client().request(**kwargs)
@@ -219,29 +241,32 @@ async def asyncio(
     *,
     client: Client,
     query: str,
-    case_sensitive: Union[Unset, bool] = UNSET,
-    max_results: Union[Unset, int] = UNSET,
-    file_pattern: Union[Unset, str] = UNSET,
-    exclude_dirs: Union[Unset, str] = UNSET,
-) -> Union[ContentSearchResponse, ErrorResponse] | None:
+    case_sensitive: bool | Unset = UNSET,
+    max_results: int | Unset = UNSET,
+    file_pattern: str | Unset = UNSET,
+    exclude_dirs: str | Unset = UNSET,
+    context_lines: int | Unset = UNSET,
+) -> ContentSearchResponse | ErrorResponse | None:
     """Search for text content in files
 
-     Searches for text content inside files using ripgrep. Returns matching lines with context.
+     Searches for text content inside files. Returns each matching line, with the lines around it when
+    contextLines is set.
 
     Args:
         path (str):
         query (str):
-        case_sensitive (Union[Unset, bool]):
-        max_results (Union[Unset, int]):
-        file_pattern (Union[Unset, str]):
-        exclude_dirs (Union[Unset, str]):
+        case_sensitive (bool | Unset):
+        max_results (int | Unset):
+        file_pattern (str | Unset):
+        exclude_dirs (str | Unset):
+        context_lines (int | Unset):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Union[ContentSearchResponse, ErrorResponse]
+        ContentSearchResponse | ErrorResponse
     """
 
     return (
@@ -253,5 +278,6 @@ async def asyncio(
             max_results=max_results,
             file_pattern=file_pattern,
             exclude_dirs=exclude_dirs,
+            context_lines=context_lines,
         )
     ).parsed

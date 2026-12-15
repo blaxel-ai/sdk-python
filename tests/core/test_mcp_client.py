@@ -12,10 +12,10 @@ import sys
 import anyio
 import pytest
 from mcp.shared.message import SessionMessage
-from mcp.types import JSONRPCMessage, JSONRPCRequest
 from websockets.asyncio.server import serve
 
 from blaxel.core.mcp.client import _single_task_group_error, websocket_client
+from blaxel.core.mcp.compat import parse_jsonrpc_message
 
 if sys.version_info < (3, 11):
     from exceptiongroup import BaseExceptionGroup
@@ -74,7 +74,7 @@ async def test_happy_path_roundtrip_exits_cleanly():
         url = f"http://127.0.0.1:{port}"
         async with websocket_client(url, timeout=5) as (_read_stream, write_stream):
             message = SessionMessage(
-                message=JSONRPCMessage(root=JSONRPCRequest(jsonrpc="2.0", id=1, method="ping"))
+                message=parse_jsonrpc_message('{"jsonrpc": "2.0", "id": 1, "method": "ping"}')
             )
             await write_stream.send(message)
             await anyio.sleep(0.2)
