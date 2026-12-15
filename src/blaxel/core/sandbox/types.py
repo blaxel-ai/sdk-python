@@ -531,7 +531,7 @@ class ResponseError(BlaxelError):
 
 
 # Gateway codes the SDK knows can clear on their own. Any other code, including
-# ones newer than this SDK (such as WORKLOAD_TERMINATED), is never retryable.
+# ones newer than this SDK (such as WORKLOAD_DELETED), is never retryable.
 _TRANSIENT_GATEWAY_CODES = frozenset(
     {
         "WORKLOAD_UNAVAILABLE",
@@ -549,7 +549,7 @@ class GatewayError(ResponseError):
 
     The gateway marks these answers with ``X-Blaxel-Source: platform``. ``code``
     is the gateway's error code (for example ``WORKLOAD_UNAVAILABLE`` while the
-    sandbox is not running, or ``WORKLOAD_TERMINATED`` once it was deleted and
+    sandbox is not running, or ``WORKLOAD_DELETED`` once it was deleted and
     must be recreated), and ``str(error)`` starts with it::
 
         WORKLOAD_UNAVAILABLE (404): Resource sandbox/my-sandbox is currently not available

@@ -109,7 +109,7 @@ async def test_exec_on_unavailable_sandbox_raises_gateway_error_with_code():
 
 @pytest.mark.asyncio
 async def test_streamed_exec_on_deleted_sandbox_raises_terminal_gateway_error():
-    answer = gateway_answer("WORKLOAD_TERMINATED", 410, retryable=False)
+    answer = gateway_answer("WORKLOAD_DELETED", 410, retryable=False)
     with FakeGateway(answer) as gateway:
         sandbox = sandbox_at(SandboxInstance, gateway.url)
         with pytest.raises(GatewayError) as excinfo:
@@ -117,7 +117,7 @@ async def test_streamed_exec_on_deleted_sandbox_raises_terminal_gateway_error():
                 {"command": "echo hi", "wait_for_completion": True, "on_log": lambda _: None}
             )
 
-    assert str(excinfo.value).startswith("WORKLOAD_TERMINATED (410): ")
+    assert str(excinfo.value).startswith("WORKLOAD_DELETED (410): ")
     assert excinfo.value.retryable is False
 
 
@@ -157,7 +157,7 @@ async def test_sandbox_own_404_stays_a_plain_response_error():
 @pytest.mark.asyncio
 async def test_wait_stops_at_once_when_the_gateway_says_not_to_retry(cls):
     # A 503 is normally polled again; a non-retryable gateway answer is not.
-    answer = gateway_answer("WORKLOAD_TERMINATED", 503, retryable=False)
+    answer = gateway_answer("WORKLOAD_DELETED", 503, retryable=False)
     with FakeGateway(answer) as gateway:
         sandbox = sandbox_at(cls, gateway.url)
         with pytest.raises(GatewayError) as excinfo:
@@ -165,7 +165,7 @@ async def test_wait_stops_at_once_when_the_gateway_says_not_to_retry(cls):
             if cls is SandboxInstance:
                 await result
 
-    assert excinfo.value.code == "WORKLOAD_TERMINATED"
+    assert excinfo.value.code == "WORKLOAD_DELETED"
     assert len(gateway.paths) == 1
 
 

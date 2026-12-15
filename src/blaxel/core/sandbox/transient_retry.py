@@ -91,7 +91,7 @@ def is_retryable_read_error(error: Exception) -> bool:
     """Temporary failures that a bounded process status poll can observe again.
 
     A gateway answer is retried only when ``GatewayError.retryable`` says so,
-    whatever its status: a deleted sandbox (WORKLOAD_TERMINATED) never comes back.
+    whatever its status: a deleted sandbox (WORKLOAD_DELETED) never comes back.
     """
     from .types import GatewayError
 
