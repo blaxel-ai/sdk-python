@@ -49,17 +49,16 @@ from ..default.sandbox import (
     ARCHIVE_MAX_WAIT_MS,
     ARCHIVE_WAIT_POLL_MS,
     ARCHIVING_STATUSES,
-    CREATE_AUTH_RETRIES,
     UNARCHIVE_ENTRY_STATUS,
     UNARCHIVING_STATUSES,
     EnvUpdate,
     SandboxAPIError,
-    _create_auth_retry_delay,
     _create_body,
-    _create_error_message,
+    _create_deadline,
+    _create_error,
+    _create_retry_delay,
     _creation_client,
-    _error_status,
-    _is_transient_create_auth_failure,
+    _explain_create_error,
     _notify_region_unset,
     _raise_if_creation_timeout,
     _sandbox_name,
@@ -567,6 +566,13 @@ class SyncSandboxInstance:
                 HTTP 400 for an invalid name or lifecycle value, or HTTP 409 for
                 a name already in use. ``status_code`` and ``code`` carry the
                 details.
+            blaxel.core.client.errors.QuotaExceededError: HTTP 429
+                QUOTA_EXCEEDED. Not retryable until usage drops or the quota is
+                raised; it is not a RateLimitError.
+            blaxel.core.client.errors.RateLimitError: HTTP 429 rate limit
+                (WORKSPACE_RATE_LIMIT_EXCEEDED, REGION_RATE_LIMIT_EXCEEDED
+                or the older RATE_LIMIT_EXCEEDED). Check ``retryable`` and
+                ``retry_after_seconds`` before trying again.
             blaxel.core.client.errors.UnexpectedStatus: For a status the API
                 does not document for this call.
 
@@ -727,6 +733,7 @@ class SyncSandboxInstance:
             drives.start()
         try:
             body = _create_body(sandbox)
+            deadline = _create_deadline(timeout)
             attempts = 0
             while True:
                 attempts += 1
@@ -744,23 +751,21 @@ class SyncSandboxInstance:
                             )
                 except client_errors.UnexpectedStatus as e:
                     _raise_if_creation_timeout(e, _sandbox_name(sandbox), timeout)
-                    if attempts > CREATE_AUTH_RETRIES or not _is_transient_create_auth_failure(e):
+                    delay = _create_retry_delay(e, attempts, deadline)
+                    if delay is None:
+                        _explain_create_error(e, _sandbox_name(sandbox), attempts)
                         raise
                 else:
-                    if attempts > CREATE_AUTH_RETRIES or not _is_transient_create_auth_failure(
-                        response
-                    ):
+                    delay = _create_retry_delay(response, attempts, deadline)
+                    if delay is None:
                         break
                 logger.debug("Sandbox creation hit a transient authentication failure, retrying")
-                time.sleep(_create_auth_retry_delay(attempts))
+                time.sleep(delay)
 
             # Check if response is an error
             if isinstance(response, SandboxError):
                 _raise_if_creation_timeout(response, _sandbox_name(sandbox), timeout)
-                status_code = _error_status(response)
-                code = response.code if response.code else None
-                message = _create_error_message(response, _sandbox_name(sandbox), attempts)
-                raise SandboxAPIError(message, status_code=status_code, code=code, error=response)
+                raise _create_error(response, _sandbox_name(sandbox), attempts)
 
             if create_if_not_exist:
                 # The sandbox already holding the name comes back as is, whatever it was

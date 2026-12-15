@@ -35,7 +35,7 @@ def _response(
     )
 
 
-def test_drive_create_sync_raises_typed_conflict_without_raw_body() -> None:
+def test_drive_create_sync_raises_typed_conflict_with_reason_only() -> None:
     sensitive_body = (
         b'{"error":"Resource already exists: customer-drive-123",'
         b'"code":409,"message":"token=private-token /Users/alice/project"}'
@@ -59,8 +59,8 @@ def test_drive_create_sync_raises_typed_conflict_without_raw_body() -> None:
     assert exc.error_code is None
     assert exc.content == sensitive_body
     assert exc.body_preview.startswith("<response body:")
-    assert str(exc) == "HTTP 409 Conflict"
-    assert "customer-drive-123" not in str(exc)
+    # The API's reason is shown; the other body fields are not.
+    assert str(exc) == "HTTP 409 Conflict: Resource already exists: customer-drive-123"
     assert "private-token" not in str(exc)
     assert "/Users/alice" not in str(exc)
 
@@ -113,13 +113,13 @@ def test_typed_rate_limit_preserves_stable_error_metadata() -> None:
     assert error.retryable is False
     assert error.retry_after == "19"
     assert error.retry_after_seconds == 19
-    assert str(error) == "HTTP 429 Too Many Requests"
-    assert error.error_code not in str(error)
-    assert "private-workspace" not in str(error)
+    assert str(error) == (
+        "HTTP 429 Too Many Requests USAGE_LIMIT_EXCEEDED: workspace private-workspace exhausted quota"
+    )
     assert "Bearer private" not in str(error)
 
 
-def test_body_derived_code_is_metadata_only_not_exception_text() -> None:
+def test_body_derived_stable_code_is_shown_in_exception_text() -> None:
     error = errors.from_response(
         409,
         b'{"error":{"code":"PRIVATE_WORKSPACE_SECRET","retryable":false}}',
@@ -127,8 +127,7 @@ def test_body_derived_code_is_metadata_only_not_exception_text() -> None:
 
     assert isinstance(error, errors.ConflictError)
     assert error.error_code == "PRIVATE_WORKSPACE_SECRET"
-    assert str(error) == "HTTP 409 Conflict"
-    assert "PRIVATE_WORKSPACE_SECRET" not in str(error)
+    assert str(error) == "HTTP 409 Conflict PRIVATE_WORKSPACE_SECRET"
 
 
 @pytest.mark.parametrize("status_code", [409, 429])
@@ -230,4 +229,88 @@ def test_sandbox_generated_client_uses_the_same_typed_safe_errors() -> None:
         )
 
     assert isinstance(exc_info.value, sandbox_errors.UnexpectedStatus)
-    assert "/mnt/customer" not in str(exc_info.value)
+    assert str(exc_info.value) == "HTTP 409 Conflict: private mount path /mnt/customer"
+
+
+def test_x_should_retry_header_wins_over_the_body() -> None:
+    body = b'{"code":"BUILD_QUEUE_FULL","retryable":false}'
+    assert errors.from_response(429, body, {"X-Should-Retry": "true"}).retryable is True
+    body = b'{"code":"RATE_LIMIT_EXCEEDED","retryable":true}'
+    error = errors.from_response(429, body, {"x-should-retry": "false", "Retry-After": "5"})
+    assert error.retryable is False
+    assert errors.from_response(429, body, {"X-Should-Retry": "maybe"}).retryable is True
+
+
+FEATURE_NOT_ENABLED_403 = (
+    b'{"code":403,"error":"Workspace secrets feature is not enabled for this workspace",'
+    b'"error_code":"FEATURE_NOT_ENABLED"}'
+)
+DESTINATIONS_REQUIRED_400 = (
+    b'{"code":400,"error":"destinations is required: at least one host the secret may be sent to"}'
+)
+
+
+@pytest.mark.parametrize("module", [errors, sandbox_errors])
+def test_undeclared_status_message_includes_api_reason_and_code(module) -> None:
+    error = module.from_response(403, FEATURE_NOT_ENABLED_403)
+
+    assert type(error) is module.UnexpectedStatus
+    assert error.code == "FEATURE_NOT_ENABLED"
+    assert str(error) == (
+        "Unexpected HTTP status 403 FEATURE_NOT_ENABLED: "
+        "Workspace secrets feature is not enabled for this workspace"
+    )
+    assert error.message == str(error)
+
+
+@pytest.mark.parametrize("module", [errors, sandbox_errors])
+def test_undeclared_status_without_error_code_keeps_numeric_code(module) -> None:
+    error = module.from_response(400, DESTINATIONS_REQUIRED_400)
+
+    assert error.code == 400
+    assert str(error) == (
+        "Unexpected HTTP status 400: "
+        "destinations is required: at least one host the secret may be sent to"
+    )
+
+
+def test_generated_secret_upsert_surfaces_api_reason() -> None:
+    from blaxel.core.client.api.secrets import upsert_secret
+    from blaxel.core.client.models.secret import Secret
+
+    def handler(_: httpx.Request) -> httpx.Response:
+        return _response(400, content=DESTINATIONS_REQUIRED_400, path="/secrets")
+
+    http_client = httpx.Client(
+        base_url="https://api.blaxel.test", transport=httpx.MockTransport(handler)
+    )
+    client = Client(base_url="https://api.blaxel.test").set_httpx_client(http_client)
+
+    with pytest.raises(errors.UnexpectedStatus) as exc_info:
+        upsert_secret.sync(client=client, body=Secret(name="s", value="v", destinations=[]))
+
+    assert "destinations is required" in str(exc_info.value)
+
+
+@pytest.mark.parametrize("module", [errors, sandbox_errors])
+def test_api_reason_is_single_line_bounded_and_ignores_other_fields(module) -> None:
+    error = module.from_response(
+        409,
+        b'{"error":"line one\\nline two  ' + b"x" * 1000 + b'","authorization":"Bearer private"}',
+    )
+
+    text = str(error)
+    assert text.startswith("HTTP 409 Conflict: line one line two x")
+    assert "\n" not in text
+    assert len(text) < 400
+    assert "Bearer private" not in text
+
+
+@pytest.mark.parametrize("module", [errors, sandbox_errors])
+def test_platform_envelope_message_is_used(module) -> None:
+    error = module.from_response(
+        429,
+        b'{"error":{"code":"USAGE_LIMIT_EXCEEDED","message":"usage limit reached"}}',
+    )
+
+    assert str(error) == "HTTP 429 Too Many Requests USAGE_LIMIT_EXCEEDED: usage limit reached"

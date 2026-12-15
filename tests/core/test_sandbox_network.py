@@ -1,6 +1,12 @@
 """Tests for the sandbox network config models (firewall + proxy body)."""
 
-from blaxel.core.client.models import FirewallConfig, ProxyConfig, SandboxNetwork
+from blaxel.core.client.models import (
+    FirewallConfig,
+    ProxyConfig,
+    ProxyStandby,
+    ProxyTarget,
+    SandboxNetwork,
+)
 
 
 def test_firewall_config_round_trip():
@@ -67,3 +73,38 @@ def test_sandbox_network_firewall_enables_proxy_ruleset():
     """The common firewall: {rulesets: ["proxy"]} shape is constructible from objects."""
     network = SandboxNetwork(firewall=FirewallConfig(rulesets=["proxy"]))
     assert network.to_dict() == {"firewall": {"rulesets": ["proxy"]}}
+
+
+def test_proxy_route_standby_round_trip():
+    """A routing rule carries standby with camelCase keys, typed or as a plain dict."""
+    payload = {
+        "routing": [
+            {
+                "destinations": ["api.anthropic.com"],
+                "standby": {"enabled": True, "afterSeconds": 1},
+            }
+        ]
+    }
+
+    proxy = ProxyConfig.from_dict(payload)
+    route = proxy.routing[0]
+    assert isinstance(route, ProxyTarget)
+    assert isinstance(route.standby, ProxyStandby)
+    assert route.standby.enabled is True
+    assert route.standby.after_seconds == 1
+    assert proxy.to_dict() == payload
+
+    typed = ProxyTarget(
+        destinations=["api.anthropic.com"],
+        standby=ProxyStandby(enabled=True, after_seconds=5),
+    )
+    assert typed.to_dict()["standby"] == {"enabled": True, "afterSeconds": 5}
+
+    raw = ProxyTarget(destinations=["api.anthropic.com"], standby={"enabled": False})
+    assert raw.to_dict()["standby"] == {"enabled": False}
+
+
+def test_proxy_route_without_standby_omits_it():
+    """A routing rule without standby does not send the key."""
+    assert "standby" not in ProxyTarget(destinations=["api.stripe.com"]).to_dict()
+

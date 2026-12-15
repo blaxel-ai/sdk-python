@@ -11,6 +11,7 @@ from agents import Agent, Runner  # noqa: E402
 from blaxel.core.sandbox import SandboxInstance  # noqa: E402
 from blaxel.openai import bl_model, bl_tools  # noqa: E402
 from tests.helpers import default_image, default_labels, unique_name  # noqa: E402
+from tests.integration.model_config import MODEL_NAME  # noqa: E402
 
 
 @pytest.mark.asyncio(loop_scope="class")
@@ -43,7 +44,7 @@ class TestBlTools:
 
     async def test_agent_can_use_tools(self):
         """Test that an agent can use sandbox tools to list files."""
-        model = await bl_model("sandbox-openai")
+        model = await bl_model(MODEL_NAME)
         tools = await bl_tools([f"sandbox/{self.sandbox_name}"])
 
         agent = Agent(
