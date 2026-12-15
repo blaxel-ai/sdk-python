@@ -18,7 +18,7 @@ def _get_kwargs() -> dict[str, Any]:
     return _kwargs
 
 
-def _parse_response(*, client: Client, response: httpx.Response) -> list["WorkspaceUser"] | None:
+def _parse_response(*, client: Client, response: httpx.Response) -> list[WorkspaceUser] | None:
     if response.status_code == 200:
         response_200 = []
         _response_200 = response.json()
@@ -28,6 +28,7 @@ def _parse_response(*, client: Client, response: httpx.Response) -> list["Worksp
             response_200.append(response_200_item)
 
         return response_200
+
     if client.raise_on_unexpected_status:
         raise errors.from_response(
             response.status_code, response.content, response.headers, response=response
@@ -36,7 +37,7 @@ def _parse_response(*, client: Client, response: httpx.Response) -> list["Worksp
         return None
 
 
-def _build_response(*, client: Client, response: httpx.Response) -> Response[list["WorkspaceUser"]]:
+def _build_response(*, client: Client, response: httpx.Response) -> Response[list[WorkspaceUser]]:
     return Response(
         status_code=HTTPStatus(response.status_code),
         content=response.content,
@@ -48,18 +49,18 @@ def _build_response(*, client: Client, response: httpx.Response) -> Response[lis
 def sync_detailed(
     *,
     client: Client,
-) -> Response[list["WorkspaceUser"]]:
+) -> Response[list[WorkspaceUser]]:
     """List workspace team members
 
-     Returns all team members in the workspace including their roles (admin or member) and invitation
-    status.
+     Returns all team members in the workspace including their roles (admin, member or viewer) and
+    invitation status.
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Response[list['WorkspaceUser']]
+        Response[list[WorkspaceUser]]
     """
 
     kwargs = _get_kwargs()
@@ -74,18 +75,18 @@ def sync_detailed(
 def sync(
     *,
     client: Client,
-) -> list["WorkspaceUser"] | None:
+) -> list[WorkspaceUser] | None:
     """List workspace team members
 
-     Returns all team members in the workspace including their roles (admin or member) and invitation
-    status.
+     Returns all team members in the workspace including their roles (admin, member or viewer) and
+    invitation status.
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        list['WorkspaceUser']
+        list[WorkspaceUser]
     """
 
     return sync_detailed(
@@ -96,18 +97,18 @@ def sync(
 async def asyncio_detailed(
     *,
     client: Client,
-) -> Response[list["WorkspaceUser"]]:
+) -> Response[list[WorkspaceUser]]:
     """List workspace team members
 
-     Returns all team members in the workspace including their roles (admin or member) and invitation
-    status.
+     Returns all team members in the workspace including their roles (admin, member or viewer) and
+    invitation status.
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Response[list['WorkspaceUser']]
+        Response[list[WorkspaceUser]]
     """
 
     kwargs = _get_kwargs()
@@ -120,18 +121,18 @@ async def asyncio_detailed(
 async def asyncio(
     *,
     client: Client,
-) -> list["WorkspaceUser"] | None:
+) -> list[WorkspaceUser] | None:
     """List workspace team members
 
-     Returns all team members in the workspace including their roles (admin or member) and invitation
-    status.
+     Returns all team members in the workspace including their roles (admin, member or viewer) and
+    invitation status.
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        list['WorkspaceUser']
+        list[WorkspaceUser]
     """
 
     return (
