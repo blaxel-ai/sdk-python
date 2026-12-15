@@ -1,4 +1,7 @@
-from typing import TYPE_CHECKING, Any, TypeVar, Union
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import TYPE_CHECKING, Any, TypeVar
 
 from attrs import define as _attrs_define
 from attrs import field as _attrs_field
@@ -10,6 +13,8 @@ from ..types import UNSET, Unset
 if TYPE_CHECKING:
     from ..models.core_event import CoreEvent
     from ..models.metadata import Metadata
+    from ..models.sandbox_archive import SandboxArchive
+    from ..models.sandbox_infrastructure_error import SandboxInfrastructureError
     from ..models.sandbox_spec import SandboxSpec
 
 
@@ -26,25 +31,33 @@ class Sandbox:
                 and ownership information
             spec (SandboxSpec): Configuration for a sandbox including its image, memory, ports, region, and lifecycle
                 policies
-            events (Union[Unset, list['CoreEvent']]): Events happening on a resource deployed on Blaxel
-            expires_in (Union[Unset, int]): Time in seconds until the sandbox is automatically deleted based on TTL and
-                lifecycle policies. Only present for sandboxes with lifecycle configured.
-            last_used_at (Union[Unset, str]): Last time the sandbox was used (read-only, managed by the system)
-            state (Union[Unset, SandboxState]): Current state of the sandbox (read-only, managed by the system)
-            status (Union[Unset, Status]): Deployment status of a resource deployed on Blaxel
+            archive (SandboxArchive | Unset): State of the filesystem archive of a sandbox. An archive holds the writable
+                filesystem changes and the process configurations of the sandbox, not its memory, so restoring it produces a
+                sandbox with the same disk state and freshly started processes.
+            errors (list[SandboxInfrastructureError] | Unset): Infrastructure failures recorded on the sandbox, oldest first
+                (read-only, managed by the system)
+            events (list[CoreEvent] | Unset): Events happening on a resource deployed on Blaxel
+            expires_in (int | Unset): Time in seconds until the sandbox is automatically deleted based on TTL and lifecycle
+                policies. Only present for sandboxes with lifecycle configured.
+            last_used_at (str | Unset): Last time the sandbox was used (read-only, managed by the system)
+            node_generation (str | Unset): Infrastructure generation this sandbox is deployed on (mk3.0 or mk3.1).
+            state (SandboxState | Unset): Current state of the sandbox (read-only, managed by the system)
+            status (Status | Unset): Deployment status of a resource deployed on Blaxel
     """
 
-    metadata: "Metadata"
-    spec: "SandboxSpec"
-    events: Union[Unset, list["CoreEvent"]] = UNSET
-    expires_in: Union[Unset, int] = UNSET
-    last_used_at: Union[Unset, str] = UNSET
-    state: Union[Unset, SandboxState] = UNSET
-    status: Union[Unset, Status] = UNSET
+    metadata: Metadata
+    spec: SandboxSpec
+    archive: SandboxArchive | Unset = UNSET
+    errors: list[SandboxInfrastructureError] | Unset = UNSET
+    events: list[CoreEvent] | Unset = UNSET
+    expires_in: int | Unset = UNSET
+    last_used_at: str | Unset = UNSET
+    node_generation: str | Unset = UNSET
+    state: SandboxState | Unset = UNSET
+    status: Status | Unset = UNSET
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
-
         if type(self.metadata) is dict:
             metadata = self.metadata
         else:
@@ -55,7 +68,27 @@ class Sandbox:
         else:
             spec = self.spec.to_dict()
 
-        events: Union[Unset, list[dict[str, Any]]] = UNSET
+        archive: dict[str, Any] | Unset = UNSET
+        if (
+            self.archive
+            and not isinstance(self.archive, Unset)
+            and not isinstance(self.archive, dict)
+        ):
+            archive = self.archive.to_dict()
+        elif self.archive and isinstance(self.archive, dict):
+            archive = self.archive
+
+        errors: list[dict[str, Any]] | Unset = UNSET
+        if not isinstance(self.errors, Unset):
+            errors = []
+            for errors_item_data in self.errors:
+                if type(errors_item_data) is dict:
+                    errors_item = errors_item_data
+                else:
+                    errors_item = errors_item_data.to_dict()
+                errors.append(errors_item)
+
+        events: list[dict[str, Any]] | Unset = UNSET
         if not isinstance(self.events, Unset):
             events = []
             for componentsschemas_core_events_item_data in self.events:
@@ -71,11 +104,13 @@ class Sandbox:
 
         last_used_at = self.last_used_at
 
-        state: Union[Unset, str] = UNSET
+        node_generation = self.node_generation
+
+        state: str | Unset = UNSET
         if not isinstance(self.state, Unset):
             state = self.state.value
 
-        status: Union[Unset, str] = UNSET
+        status: str | Unset = UNSET
         if not isinstance(self.status, Unset):
             status = self.status.value
 
@@ -87,12 +122,18 @@ class Sandbox:
                 "spec": spec,
             }
         )
+        if archive is not UNSET:
+            field_dict["archive"] = archive
+        if errors is not UNSET:
+            field_dict["errors"] = errors
         if events is not UNSET:
             field_dict["events"] = events
         if expires_in is not UNSET:
             field_dict["expiresIn"] = expires_in
         if last_used_at is not UNSET:
             field_dict["lastUsedAt"] = last_used_at
+        if node_generation is not UNSET:
+            field_dict["nodeGeneration"] = node_generation
         if state is not UNSET:
             field_dict["state"] = state
         if status is not UNSET:
@@ -101,17 +142,35 @@ class Sandbox:
         return field_dict
 
     @classmethod
-    def from_dict(cls: type[T], src_dict: dict[str, Any]) -> T | None:
-        from ..models.core_event import CoreEvent
-        from ..models.metadata import Metadata
-        from ..models.sandbox_spec import SandboxSpec
+    def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T | None:
+        from ..models.core_event import CoreEvent  # noqa: PLC0415
+        from ..models.metadata import Metadata  # noqa: PLC0415
+        from ..models.sandbox_archive import SandboxArchive  # noqa: PLC0415
+        from ..models.sandbox_infrastructure_error import (
+            SandboxInfrastructureError,  # noqa: PLC0415
+        )
+        from ..models.sandbox_spec import SandboxSpec  # noqa: PLC0415
 
         if not src_dict:
             return None
-        d = src_dict.copy()
+        d = dict(src_dict)
         metadata = Metadata.from_dict(d.pop("metadata"))
 
         spec = SandboxSpec.from_dict(d.pop("spec"))
+
+        _archive = d.pop("archive", UNSET)
+        archive: SandboxArchive | Unset
+        if isinstance(_archive, Unset):
+            archive = UNSET
+        else:
+            archive = SandboxArchive.from_dict(_archive)
+
+        errors = []
+        _errors = d.pop("errors", UNSET)
+        for errors_item_data in _errors or []:
+            errors_item = SandboxInfrastructureError.from_dict(errors_item_data)
+
+            errors.append(errors_item)
 
         events = []
         _events = d.pop("events", UNSET)
@@ -126,16 +185,18 @@ class Sandbox:
 
         last_used_at = d.pop("lastUsedAt", d.pop("last_used_at", UNSET))
 
+        node_generation = d.pop("nodeGeneration", d.pop("node_generation", UNSET))
+
         _state = d.pop("state", UNSET)
-        state: Union[Unset, SandboxState]
-        if isinstance(_state, Unset):
+        state: SandboxState | Unset
+        if isinstance(_state, Unset) or _state == "":
             state = UNSET
         else:
             state = SandboxState(_state)
 
         _status = d.pop("status", UNSET)
-        status: Union[Unset, Status]
-        if isinstance(_status, Unset):
+        status: Status | Unset
+        if isinstance(_status, Unset) or _status == "":
             status = UNSET
         else:
             status = Status(_status)
@@ -143,9 +204,12 @@ class Sandbox:
         sandbox = cls(
             metadata=metadata,
             spec=spec,
+            archive=archive,
+            errors=errors,
             events=events,
             expires_in=expires_in,
             last_used_at=last_used_at,
+            node_generation=node_generation,
             state=state,
             status=status,
         )

@@ -1,5 +1,5 @@
 from http import HTTPStatus
-from typing import Any, Union
+from typing import Any
 
 import httpx
 
@@ -21,24 +21,29 @@ def _get_kwargs() -> dict[str, Any]:
 
 def _parse_response(
     *, client: Client, response: httpx.Response
-) -> Union[ErrorResponse, MultipartListUploadsResponse] | None:
+) -> ErrorResponse | MultipartListUploadsResponse | None:
     if response.status_code == 200:
         response_200 = MultipartListUploadsResponse.from_dict(response.json())
 
         return response_200
-    if response.status_code == 500:
-        response_500 = ErrorResponse.from_dict(response.json())
 
+    if response.status_code == 500:
+        response_500 = errors.parse_error(response, ErrorResponse.from_dict)
+
+        errors.retain_response(response_500, response)
         return response_500
+
     if client.raise_on_unexpected_status:
-        raise errors.UnexpectedStatus(response.status_code, response.content)
+        raise errors.from_response(
+            response.status_code, response.content, response.headers, response=response
+        )
     else:
         return None
 
 
 def _build_response(
     *, client: Client, response: httpx.Response
-) -> Response[Union[ErrorResponse, MultipartListUploadsResponse]]:
+) -> Response[ErrorResponse | MultipartListUploadsResponse]:
     return Response(
         status_code=HTTPStatus(response.status_code),
         content=response.content,
@@ -50,7 +55,7 @@ def _build_response(
 def sync_detailed(
     *,
     client: Client,
-) -> Response[Union[ErrorResponse, MultipartListUploadsResponse]]:
+) -> Response[ErrorResponse | MultipartListUploadsResponse]:
     """List multipart uploads
 
      List all active multipart uploads
@@ -60,7 +65,7 @@ def sync_detailed(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Response[Union[ErrorResponse, MultipartListUploadsResponse]]
+        Response[ErrorResponse | MultipartListUploadsResponse]
     """
 
     kwargs = _get_kwargs()
@@ -75,7 +80,7 @@ def sync_detailed(
 def sync(
     *,
     client: Client,
-) -> Union[ErrorResponse, MultipartListUploadsResponse] | None:
+) -> ErrorResponse | MultipartListUploadsResponse | None:
     """List multipart uploads
 
      List all active multipart uploads
@@ -85,7 +90,7 @@ def sync(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Union[ErrorResponse, MultipartListUploadsResponse]
+        ErrorResponse | MultipartListUploadsResponse
     """
 
     return sync_detailed(
@@ -96,7 +101,7 @@ def sync(
 async def asyncio_detailed(
     *,
     client: Client,
-) -> Response[Union[ErrorResponse, MultipartListUploadsResponse]]:
+) -> Response[ErrorResponse | MultipartListUploadsResponse]:
     """List multipart uploads
 
      List all active multipart uploads
@@ -106,7 +111,7 @@ async def asyncio_detailed(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Response[Union[ErrorResponse, MultipartListUploadsResponse]]
+        Response[ErrorResponse | MultipartListUploadsResponse]
     """
 
     kwargs = _get_kwargs()
@@ -119,7 +124,7 @@ async def asyncio_detailed(
 async def asyncio(
     *,
     client: Client,
-) -> Union[ErrorResponse, MultipartListUploadsResponse] | None:
+) -> ErrorResponse | MultipartListUploadsResponse | None:
     """List multipart uploads
 
      List all active multipart uploads
@@ -129,7 +134,7 @@ async def asyncio(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Union[ErrorResponse, MultipartListUploadsResponse]
+        ErrorResponse | MultipartListUploadsResponse
     """
 
     return (

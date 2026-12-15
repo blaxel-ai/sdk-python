@@ -14,12 +14,26 @@ from ..client.models import (
     DriveUnmountResponse,
     ErrorResponse,
 )
-from ..types import SandboxConfiguration
+from ..transient_retry import retry_on_transient_reset_async
+from ..types import SandboxConfiguration, raise_error_response
 from .action import SandboxAction
 
 
 class SandboxDrive(SandboxAction):
-    """Asynchronous drive operations for mounting/unmounting drives to sandbox."""
+    """Asynchronous drive operations for mounting/unmounting drives to sandbox.
+
+    Reached as ``sandbox.drives``. The drive itself is a separate resource:
+    create it first with ``DriveInstance.create``. Mounting, unmounting and
+    listing go to the sandbox, and a failure raises a plain ``Exception``
+    whose message carries the sandbox API's error.
+
+    Example:
+        ```python
+        await sandbox.drives.mount("shared-data", "/mnt/data")
+        print(await sandbox.drives.list())
+        await sandbox.drives.unmount("/mnt/data")
+        ```
+    """
 
     def __init__(self, sandbox_config: SandboxConfiguration):
         super().__init__(sandbox_config)
@@ -42,6 +56,10 @@ class SandboxDrive(SandboxAction):
 
         Returns:
             DriveMountResponse with success status and mount information
+
+        Raises:
+            Exception: "Mount drive failed: <error>" when the sandbox API
+                rejects the mount.
         """
         if not mount_path.startswith("/"):
             mount_path = f"/{mount_path}"
@@ -63,7 +81,7 @@ class SandboxDrive(SandboxAction):
             if response is None:
                 raise Exception("Failed to mount drive")
             if isinstance(response, ErrorResponse):
-                raise Exception(f"Mount drive failed: {response.error}")
+                raise_error_response(response, "Mount drive failed", {400, 403, 409, 500})
             return response
 
     async def unmount(self, mount_path: str) -> DriveUnmountResponse:
@@ -75,6 +93,10 @@ class SandboxDrive(SandboxAction):
 
         Returns:
             DriveUnmountResponse with success status
+
+        Raises:
+            Exception: "Unmount drive failed: <error>" when the sandbox API
+                rejects the request.
         """
         # Strip leading slash for the path parameter since the URL template
         # already includes the slash: /drives/mount/{mountPath}
@@ -90,7 +112,7 @@ class SandboxDrive(SandboxAction):
             if response is None:
                 raise Exception("Failed to unmount drive")
             if isinstance(response, ErrorResponse):
-                raise Exception(f"Unmount drive failed: {response.error}")
+                raise_error_response(response, "Unmount drive failed", {400, 500})
             return response
 
     async def list(self) -> List[DriveMountInfo]:
@@ -98,17 +120,26 @@ class SandboxDrive(SandboxAction):
         List all currently mounted drives in the sandbox.
 
         Returns:
-            List of DriveMountInfo for each mounted drive
-        """
-        client = Client(
-            base_url=self.url,
-            headers={**settings.headers, **self.sandbox_config.headers},
-        )
+            List of DriveMountInfo for each mounted drive, empty when none is
+            mounted.
 
-        async with client:
-            response = await get_drives_mount(client=client)
-            if response is None:
-                raise Exception("Failed to list drives")
-            if isinstance(response, ErrorResponse):
-                raise Exception(f"List drives failed: {response.error}")
-            return list(response.mounts) if response.mounts else []
+        Raises:
+            Exception: "List drives failed: <error>" when the sandbox API
+                rejects the request.
+        """
+
+        async def list_once() -> List[DriveMountInfo]:
+            client = Client(
+                base_url=self.url,
+                headers={**settings.headers, **self.sandbox_config.headers},
+            )
+
+            async with client:
+                response = await get_drives_mount(client=client)
+                if response is None:
+                    raise Exception("Failed to list drives")
+                if isinstance(response, ErrorResponse):
+                    raise Exception(f"List drives failed: {response.error}")
+                return list(response.mounts) if response.mounts else []
+
+        return await retry_on_transient_reset_async(list_once)

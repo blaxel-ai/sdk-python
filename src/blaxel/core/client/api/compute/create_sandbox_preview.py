@@ -1,32 +1,42 @@
 from http import HTTPStatus
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 
 from ... import errors
 from ...client import Client
 from ...models.preview import Preview
-from ...types import Response
+from ...types import UNSET, Response, Unset
 
 
 def _get_kwargs(
     sandbox_name: str,
     *,
     body: Preview,
+    force: bool | Unset = UNSET,
 ) -> dict[str, Any]:
     headers: dict[str, Any] = {}
 
+    params: dict[str, Any] = {}
+
+    params["force"] = force
+
+    params = {k: v for k, v in params.items() if v is not UNSET and v is not None}
+
     _kwargs: dict[str, Any] = {
         "method": "post",
-        "url": f"/sandboxes/{sandbox_name}/previews",
+        "url": "/sandboxes/{sandbox_name}/previews".format(
+            sandbox_name=quote(str(sandbox_name), safe=""),
+        ),
+        "params": params,
     }
 
     if type(body) is dict:
-        _body = body
+        _kwargs["json"] = body
     else:
-        _body = body.to_dict()
+        _kwargs["json"] = body.to_dict()
 
-    _kwargs["json"] = _body
     headers["Content-Type"] = "application/json"
 
     _kwargs["headers"] = headers
@@ -38,8 +48,11 @@ def _parse_response(*, client: Client, response: httpx.Response) -> Preview | No
         response_200 = Preview.from_dict(response.json())
 
         return response_200
+
     if client.raise_on_unexpected_status:
-        raise errors.UnexpectedStatus(response.status_code, response.content)
+        raise errors.from_response(
+            response.status_code, response.content, response.headers, response=response
+        )
     else:
         return None
 
@@ -58,6 +71,7 @@ def sync_detailed(
     *,
     client: Client,
     body: Preview,
+    force: bool | Unset = UNSET,
 ) -> Response[Preview]:
     """Create Sandbox Preview
 
@@ -65,6 +79,7 @@ def sync_detailed(
 
     Args:
         sandbox_name (str):
+        force (bool | Unset):
         body (Preview): Preview of a Resource
 
     Raises:
@@ -78,6 +93,7 @@ def sync_detailed(
     kwargs = _get_kwargs(
         sandbox_name=sandbox_name,
         body=body,
+        force=force,
     )
 
     response = client.get_httpx_client().request(
@@ -92,6 +108,7 @@ def sync(
     *,
     client: Client,
     body: Preview,
+    force: bool | Unset = UNSET,
 ) -> Preview | None:
     """Create Sandbox Preview
 
@@ -99,6 +116,7 @@ def sync(
 
     Args:
         sandbox_name (str):
+        force (bool | Unset):
         body (Preview): Preview of a Resource
 
     Raises:
@@ -113,6 +131,7 @@ def sync(
         sandbox_name=sandbox_name,
         client=client,
         body=body,
+        force=force,
     ).parsed
 
 
@@ -121,6 +140,7 @@ async def asyncio_detailed(
     *,
     client: Client,
     body: Preview,
+    force: bool | Unset = UNSET,
 ) -> Response[Preview]:
     """Create Sandbox Preview
 
@@ -128,6 +148,7 @@ async def asyncio_detailed(
 
     Args:
         sandbox_name (str):
+        force (bool | Unset):
         body (Preview): Preview of a Resource
 
     Raises:
@@ -141,6 +162,7 @@ async def asyncio_detailed(
     kwargs = _get_kwargs(
         sandbox_name=sandbox_name,
         body=body,
+        force=force,
     )
 
     response = await client.get_async_httpx_client().request(**kwargs)
@@ -153,6 +175,7 @@ async def asyncio(
     *,
     client: Client,
     body: Preview,
+    force: bool | Unset = UNSET,
 ) -> Preview | None:
     """Create Sandbox Preview
 
@@ -160,6 +183,7 @@ async def asyncio(
 
     Args:
         sandbox_name (str):
+        force (bool | Unset):
         body (Preview): Preview of a Resource
 
     Raises:
@@ -175,5 +199,6 @@ async def asyncio(
             sandbox_name=sandbox_name,
             client=client,
             body=body,
+            force=force,
         )
     ).parsed

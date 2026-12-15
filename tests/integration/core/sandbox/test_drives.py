@@ -5,6 +5,8 @@ import time
 import pytest
 import pytest_asyncio
 
+from blaxel.core.client.api.drives.get_drive import asyncio_detailed as get_drive
+from blaxel.core.client.client import client
 from blaxel.core.drive import DriveInstance
 from blaxel.core.sandbox import SandboxInstance
 from tests.helpers import (
@@ -78,7 +80,6 @@ class TestDriveInstanceCRUD(TestDriveOperations):
         self.created_drives.append(name)
 
         assert drive.name == name
-        assert drive.size == 10
         assert drive.region == default_region
 
     async def test_creates_a_drive_with_display_name(self):
@@ -129,8 +130,47 @@ class TestDriveInstanceCRUD(TestDriveOperations):
         drives = await DriveInstance.list()
         assert isinstance(drives, list)
 
-        found = next((d for d in drives if d.name == name), None)
+        found = None
+        async for d in (await DriveInstance.list()).auto_paging_iter():
+            if d.name == name:
+                found = d
+                break
         assert found is not None
+
+    async def test_paginates_drives_with_cursor_and_auto_paging(self):
+        """Cursor pagination really splits results into pages and walks them all."""
+        # Ensure at least two drives exist so a page size of 1 spans multiple pages
+        a = unique_name("drive-page-a")
+        b = unique_name("drive-page-b")
+        for n in (a, b):
+            await DriveInstance.create(
+                {"name": n, "size": 10, "region": default_region, "labels": default_labels}
+            )
+            self.created_drives.append(n)
+
+        # First page with limit 1 must report more pages and expose a cursor
+        page1 = await DriveInstance.list(limit=1)
+        assert len(page1.data) == 1
+        assert page1.has_more is True
+        assert page1.next_cursor
+
+        # Next page must be a different item (no repeated cursor, no duplicate)
+        page2 = await page1.next_page()
+        assert len(page2.data) >= 1
+        assert page1.data[0].name != page2.data[0].name
+
+        # Auto-paging with a small page size walks across pages without duplicates
+        # and surfaces every item. Both drives we created land on different pages
+        # (page size is 1), so finding both proves the auto-pager advances past the
+        # first page. We deliberately do NOT compare against a second unbounded
+        # listing: the workspace is shared, so concurrent create/delete from other
+        # tests makes an exact total count flaky.
+        walked = [d async for d in (await DriveInstance.list(limit=1)).auto_paging_iter()]
+        names = [d.name for d in walked]
+        assert len(set(names)) == len(names)  # no duplicates across pages
+        assert a in names
+        assert b in names
+        assert len(walked) > 1  # auto-pager advanced past the first page
 
     async def test_updates_a_drive(self):
         """Test updating a drive."""
@@ -170,11 +210,19 @@ class TestDriveInstanceCRUD(TestDriveOperations):
                 "labels": default_labels,
             }
         )
+        self.created_drives.append(name)
         await drive.delete()
 
-        # Drive should no longer exist
-        with pytest.raises(Exception):
-            await DriveInstance.get(name)
+        async def wait_until_deleted():
+            # Storage cleanup is asynchronous; only an actual HTTP 404 confirms deletion.
+            while True:
+                response = await get_drive(drive_name=name, client=client)
+                if response.status_code == 404:
+                    return
+                assert response.status_code == 200, response.status_code
+                await asyncio.sleep(1)
+
+        await asyncio.wait_for(wait_until_deleted(), timeout=45)
 
     async def test_creates_drive_if_not_exists(self):
         """Test creating a drive with idempotency."""

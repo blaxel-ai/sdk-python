@@ -21,10 +21,10 @@ jobs:
         python-version: ["3.10", "3.11", "3.12", "3.13", "3.14"]
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4.4.0
 
       - name: "Install uv"
-        uses: astral-sh/setup-uv@v4
+        uses: astral-sh/setup-uv@v4.2.0
         with:
           python-version: ${{ matrix.python-version }}
 
@@ -79,10 +79,10 @@ jobs:
     if: github.event.pull_request.head.repo.full_name == github.repository || github.event_name == 'push'
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4.4.0
 
       - name: "Install uv"
-        uses: astral-sh/setup-uv@v4
+        uses: astral-sh/setup-uv@v4.2.0
         with:
           python-version: "3.12"
 
@@ -104,6 +104,7 @@ jobs:
       BL_REGION: ${{ vars.BL_REGION || 'us-pdx-1' }}
       BL_API_KEY: ${{ secrets.BL_API_KEY }}
       BL_WORKSPACE: ${{ secrets.BL_WORKSPACE }}
+      BL_TEST_MODEL: ${{ vars.BL_TEST_MODEL || 'gpt-5-5' }}
     if: github.event.pull_request.head.repo.full_name == github.repository || github.event_name == 'push'
     strategy:
       fail-fast: false
@@ -111,10 +112,10 @@ jobs:
         framework: [llamaindex, langgraph, openai, crewai, pydantic, googleadk, livekit]
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4.4.0
 
       - name: "Install uv"
-        uses: astral-sh/setup-uv@v4
+        uses: astral-sh/setup-uv@v4.2.0
         with:
           python-version: "3.12"
 

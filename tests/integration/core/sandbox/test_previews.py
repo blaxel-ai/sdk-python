@@ -53,6 +53,28 @@ class TestPreviewOperations:
 class TestPreviewCreate(TestPreviewOperations):
     """Test preview creation operations."""
 
+    async def test_updates_an_existing_preview(self):
+        """Test replacing the settings of an existing preview."""
+        headers = {"X-Blaxel-Embed-Origins": "https://app.example.com"}
+        created = await self.sandbox.previews.create(
+            {"metadata": {"name": "update-preview"}, "spec": {"port": 3000, "public": False}}
+        )
+
+        spec = created.spec.to_dict()
+        spec["responseHeaders"] = headers
+        updated = await self.sandbox.previews.update(
+            {"metadata": {"name": "update-preview"}, "spec": spec}
+        )
+        assert updated.name == "update-preview"
+        assert updated.url == created.url
+        assert updated.spec.to_dict()["responseHeaders"] == headers
+
+        fetched = await self.sandbox.previews.get("update-preview")
+        assert fetched.spec.to_dict()["responseHeaders"] == headers
+        assert fetched.spec.public is False
+
+        await self.sandbox.previews.delete("update-preview")
+
     async def test_creates_public_preview(self):
         """Test creating a public preview."""
         preview = await self.sandbox.previews.create(
@@ -399,9 +421,23 @@ class TestAsyncDeletion(TestPreviewOperations):
                 "spec": {"port": 3000, "public": True},
             }
         )
+        # A freshly (re)created public preview is eventually consistent at the
+        # edge: the first request can return 401 before the config propagates.
+        # Poll until it serves instead of asserting on the first request.
         async with httpx.AsyncClient(timeout=60.0) as client:
-            response = await client.get(preview.spec.url)
-        assert response.status_code == 200
+            status = None
+            for _ in range(30):
+                try:
+                    response = await client.get(preview.spec.url)
+                except httpx.HTTPError:
+                    # Edge hiccup while the preview propagates: keep polling.
+                    await asyncio.sleep(2)
+                    continue
+                status = response.status_code
+                if status == 200:
+                    break
+                await asyncio.sleep(2)
+        assert status == 200
 
         await self.sandbox.previews.delete("preview-with-many-tokens")
 
@@ -436,11 +472,13 @@ class TestPreviewRaceConditions(TestPreviewOperations):
             )
             async with httpx.AsyncClient(timeout=60.0) as client:
                 response2 = await client.get(preview2.spec.url)
-            if response2.status_code != 200:
-                print(
-                    f"Preview URL check failed for {preview_name}: {preview2.spec.url} - Status: {response2.status_code}"
-                )
-            assert response2.status_code == 200
+            assert response2.status_code == 200, (
+                f"Recreated preview {preview_name} at {preview2.spec.url}: "
+                f"HTTP {response2.status_code}; "
+                f"platform_code={response2.headers.get('x-blaxel-error-code')}; "
+                f"dispatch_state={response2.headers.get('x-blaxel-dispatch-state')}; "
+                f"body={response2.text[:2000]!r}"
+            )
 
             # Cleanup
             await self.sandbox.previews.delete(preview_name)

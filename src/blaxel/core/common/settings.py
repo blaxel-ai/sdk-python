@@ -1,14 +1,33 @@
+import logging
 import os
 import platform
+import re
 from pathlib import Path
 from typing import Dict
 
 import yaml
 
 from ..authentication import BlaxelAuth, auth
+from .coding_agent import detect_coding_agent
 from .logger import init_logger
 
-BLAXEL_API_VERSION = "2026-04-16"
+BLAXEL_API_VERSION = "2026-09-22"
+
+# An integration built on this SDK identifies itself with one User-Agent product
+# token: "<name>/<semver>", lowercase name, e.g. "deepseek-harness-blaxel-sandbox/0.1.2".
+INTEGRATION_TOKEN_PATTERN = re.compile(r"[a-z0-9][a-z0-9._-]*/\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?")
+
+logger = logging.getLogger(__name__)
+
+
+def _get_int_env(name: str, default: int) -> int:
+    value = os.environ.get(name)
+    if value is None:
+        return default
+    try:
+        return int(value)
+    except ValueError:
+        return default
 
 
 def _get_os_arch() -> str:
@@ -39,6 +58,16 @@ def _get_os_arch() -> str:
         return "unknown/unknown"
 
 
+def _tracking_opted_out() -> bool:
+    """Whether DO_NOT_TRACK (``1`` or ``true``) opts out of the coding agent token.
+
+    The saved ``tracking`` setting is not read: it is an opt-in for error reports,
+    and ``bl login`` saves it as false until the user turns it on.
+    """
+    value = os.environ.get("DO_NOT_TRACK")
+    return value is not None and value.lower() in ("true", "1")
+
+
 class Settings:
     auth: BlaxelAuth
 
@@ -46,6 +75,8 @@ class Settings:
         init_logger(self.log_level)
         self.auth = auth(self.env, self.base_url)
         self._headers = None
+        self._integration: str | None = None
+        self._warned_integration: str | None = None
 
     @property
     def env(self) -> str:
@@ -98,11 +129,80 @@ class Settings:
         return os.environ.get("BL_API_VERSION", BLAXEL_API_VERSION)
 
     @property
+    def fs_part_retries(self) -> int:
+        """Retry budget for idempotent filesystem upload PUTs."""
+        return _get_int_env("BL_FS_PART_RETRIES", 3)
+
+    @property
+    def sandbox_read_retries(self) -> int:
+        """Retry budget for idempotent sandbox read/list operations."""
+        return _get_int_env("BL_SANDBOX_READ_RETRIES", 5)
+
+    @property
+    def integration(self) -> str:
+        """Product token identifying the integration built on this SDK, or "".
+
+        Set programmatically (``settings.integration = "my-integration/1.2.0"``) or
+        through ``BL_INTEGRATION``. The token is appended to the User-Agent so Blaxel
+        can attribute traffic to the integration. Format: ``<name>/<semver>`` with a
+        lowercase name. An invalid value is ignored with a warning.
+        """
+        value = (
+            self._integration
+            if self._integration is not None
+            else os.environ.get("BL_INTEGRATION", "")
+        )
+        if not value:
+            return ""
+        if not INTEGRATION_TOKEN_PATTERN.fullmatch(value):
+            # Resolved on every request, so warn once per invalid value rather than per request.
+            if self._warned_integration != value:
+                self._warned_integration = value
+                logger.warning(
+                    "Ignoring invalid Blaxel integration token %r: expected <name>/<semver> with a lowercase name",
+                    value,
+                )
+            return ""
+        return value
+
+    @integration.setter
+    def integration(self, value: str | None) -> None:
+        self._integration = value
+
+    @property
+    def coding_agent(self) -> str:
+        """Id of the coding agent (Claude Code, Codex, Cursor, ...) running the SDK.
+
+        "other" for an agent without a known name, "" for none or when telemetry is
+        opted out. Sent as an ``agent/<id>`` User-Agent token.
+        """
+        agent = detect_coding_agent(os.environ.get)
+        if agent and not _tracking_opted_out():
+            return agent
+        return ""
+
+    @property
+    def user_agent(self) -> str:
+        """User-Agent sent on every request.
+
+        The SDK token, then the integration token if set, then the coding agent token
+        when a coding agent runs the SDK.
+        """
+        os_arch = _get_os_arch()
+        user_agent = f"blaxel/sdk/python/{self.version} ({os_arch}) blaxel/{self.commit}"
+        integration = self.integration
+        if integration:
+            user_agent = f"{user_agent} {integration}"
+        coding_agent = self.coding_agent
+        if coding_agent:
+            user_agent = f"{user_agent} agent/{coding_agent}"
+        return user_agent
+
+    @property
     def headers(self) -> Dict[str, str]:
         """Get the headers for API requests."""
         headers = self.auth.get_headers()
-        os_arch = _get_os_arch()
-        headers["User-Agent"] = f"blaxel/sdk/python/{self.version} ({os_arch}) blaxel/{self.commit}"
+        headers["User-Agent"] = self.user_agent
         headers["Blaxel-Version"] = self.api_version
         return headers
 

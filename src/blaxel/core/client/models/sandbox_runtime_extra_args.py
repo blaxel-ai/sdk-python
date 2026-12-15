@@ -1,3 +1,6 @@
+from __future__ import annotations
+
+from collections.abc import Mapping
 from typing import Any, TypeVar
 
 from attrs import define as _attrs_define
@@ -8,8 +11,13 @@ T = TypeVar("T", bound="SandboxRuntimeExtraArgs")
 
 @_attrs_define
 class SandboxRuntimeExtraArgs:
-    """Extra arguments for sandbox kernel selection. Supported keys: 'iptables', 'nvme'. Values: 'enabled' or 'disabled'.
-    Determines which kernel variant the sandbox runs on. Immutable after creation.
+    """Extra arguments for kernel selection. Supported keys: 'iptables', 'nfs' (mk3.0), 'tun', 'android' and 'landlock'
+    (mk3.1). The android variant includes tun and iptables and cannot be combined with nfs. The landlock variant enables
+    the Landlock LSM, includes tun and iptables, and cannot be combined with android or nfs. Android and landlock
+    requests are rejected if routing selects mk3.0. 'kernelExtensions' (mk3.1, android only for now) switches on the
+    selected kernel's loadable modules and kernel tracing (eBPF, kprobes, perf); without it they are disabled, even for
+    root. Values: 'enabled' or 'disabled'. Determines which kernel variant the workload runs on. Immutable after
+    creation.
 
     """
 
@@ -22,10 +30,10 @@ class SandboxRuntimeExtraArgs:
         return field_dict
 
     @classmethod
-    def from_dict(cls: type[T], src_dict: dict[str, Any]) -> T | None:
+    def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T | None:
         if not src_dict:
             return None
-        d = src_dict.copy()
+        d = dict(src_dict)
         sandbox_runtime_extra_args = cls()
 
         sandbox_runtime_extra_args.additional_properties = d

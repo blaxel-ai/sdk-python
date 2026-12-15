@@ -18,7 +18,7 @@ def _get_kwargs() -> dict[str, Any]:
     return _kwargs
 
 
-def _parse_response(*, client: Client, response: httpx.Response) -> list["LocationResponse"] | None:
+def _parse_response(*, client: Client, response: httpx.Response) -> list[LocationResponse] | None:
     if response.status_code == 200:
         response_200 = []
         _response_200 = response.json()
@@ -28,15 +28,18 @@ def _parse_response(*, client: Client, response: httpx.Response) -> list["Locati
             response_200.append(response_200_item)
 
         return response_200
+
     if client.raise_on_unexpected_status:
-        raise errors.UnexpectedStatus(response.status_code, response.content)
+        raise errors.from_response(
+            response.status_code, response.content, response.headers, response=response
+        )
     else:
         return None
 
 
 def _build_response(
     *, client: Client, response: httpx.Response
-) -> Response[list["LocationResponse"]]:
+) -> Response[list[LocationResponse]]:
     return Response(
         status_code=HTTPStatus(response.status_code),
         content=response.content,
@@ -48,7 +51,7 @@ def _build_response(
 def sync_detailed(
     *,
     client: Client,
-) -> Response[list["LocationResponse"]]:
+) -> Response[list[LocationResponse]]:
     """List deployment regions
 
      Returns all deployment regions with their current availability status and supported hardware
@@ -59,7 +62,7 @@ def sync_detailed(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Response[list['LocationResponse']]
+        Response[list[LocationResponse]]
     """
 
     kwargs = _get_kwargs()
@@ -74,7 +77,7 @@ def sync_detailed(
 def sync(
     *,
     client: Client,
-) -> list["LocationResponse"] | None:
+) -> list[LocationResponse] | None:
     """List deployment regions
 
      Returns all deployment regions with their current availability status and supported hardware
@@ -85,7 +88,7 @@ def sync(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        list['LocationResponse']
+        list[LocationResponse]
     """
 
     return sync_detailed(
@@ -96,7 +99,7 @@ def sync(
 async def asyncio_detailed(
     *,
     client: Client,
-) -> Response[list["LocationResponse"]]:
+) -> Response[list[LocationResponse]]:
     """List deployment regions
 
      Returns all deployment regions with their current availability status and supported hardware
@@ -107,7 +110,7 @@ async def asyncio_detailed(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Response[list['LocationResponse']]
+        Response[list[LocationResponse]]
     """
 
     kwargs = _get_kwargs()
@@ -120,7 +123,7 @@ async def asyncio_detailed(
 async def asyncio(
     *,
     client: Client,
-) -> list["LocationResponse"] | None:
+) -> list[LocationResponse] | None:
     """List deployment regions
 
      Returns all deployment regions with their current availability status and supported hardware
@@ -131,7 +134,7 @@ async def asyncio(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        list['LocationResponse']
+        list[LocationResponse]
     """
 
     return (

@@ -1,0 +1,243 @@
+from http import HTTPStatus
+from typing import Any
+from urllib.parse import quote
+
+import httpx
+
+from ... import errors
+from ...client import Client
+from ...models.list_sandbox_schedule_executions_sort import ListSandboxScheduleExecutionsSort
+from ...models.sandbox_schedule_execution_list import SandboxScheduleExecutionList
+from ...types import UNSET, Response, Unset
+
+
+def _get_kwargs(
+    sandbox_name: str,
+    *,
+    limit: int | Unset = 20,
+    cursor: str | Unset = UNSET,
+    sort: ListSandboxScheduleExecutionsSort | Unset = UNSET,
+    q: str | Unset = UNSET,
+) -> dict[str, Any]:
+    params: dict[str, Any] = {}
+
+    params["limit"] = limit
+
+    params["cursor"] = cursor
+
+    json_sort: str | Unset = UNSET
+    if not isinstance(sort, Unset):
+        json_sort = sort.value
+
+    params["sort"] = json_sort
+
+    params["q"] = q
+
+    params = {k: v for k, v in params.items() if v is not UNSET and v is not None}
+
+    _kwargs: dict[str, Any] = {
+        "method": "get",
+        "url": "/sandboxes/{sandbox_name}/schedule-executions".format(
+            sandbox_name=quote(str(sandbox_name), safe=""),
+        ),
+        "params": params,
+    }
+
+    return _kwargs
+
+
+def _parse_response(
+    *, client: Client, response: httpx.Response
+) -> SandboxScheduleExecutionList | None:
+    if response.status_code == 200:
+        response_200 = SandboxScheduleExecutionList.from_dict(response.json())
+
+        return response_200
+
+    if client.raise_on_unexpected_status:
+        raise errors.from_response(
+            response.status_code, response.content, response.headers, response=response
+        )
+    else:
+        return None
+
+
+def _build_response(
+    *, client: Client, response: httpx.Response
+) -> Response[SandboxScheduleExecutionList]:
+    return Response(
+        status_code=HTTPStatus(response.status_code),
+        content=response.content,
+        headers=response.headers,
+        parsed=_parse_response(client=client, response=response),
+    )
+
+
+def sync_detailed(
+    sandbox_name: str,
+    *,
+    client: Client,
+    limit: int | Unset = 20,
+    cursor: str | Unset = UNSET,
+    sort: ListSandboxScheduleExecutionsSort | Unset = UNSET,
+    q: str | Unset = UNSET,
+) -> Response[SandboxScheduleExecutionList]:
+    """List Sandbox Schedule Executions
+
+     Returns the execution history of a Sandbox's schedules (across all schedules of the sandbox), newest
+    first. Cursor-paginated via the `cursor` and `limit` query parameters. Each item records the HTTP
+    status of submitting the scheduled command and the process name for log lookup.
+
+    Args:
+        sandbox_name (str):
+        limit (int | Unset):  Default: 20.
+        cursor (str | Unset):
+        sort (ListSandboxScheduleExecutionsSort | Unset):
+        q (str | Unset):
+
+    Raises:
+        errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
+        httpx.TimeoutException: If the request takes longer than Client.timeout.
+
+    Returns:
+        Response[SandboxScheduleExecutionList]
+    """
+
+    kwargs = _get_kwargs(
+        sandbox_name=sandbox_name,
+        limit=limit,
+        cursor=cursor,
+        sort=sort,
+        q=q,
+    )
+
+    response = client.get_httpx_client().request(
+        **kwargs,
+    )
+
+    return _build_response(client=client, response=response)
+
+
+def sync(
+    sandbox_name: str,
+    *,
+    client: Client,
+    limit: int | Unset = 20,
+    cursor: str | Unset = UNSET,
+    sort: ListSandboxScheduleExecutionsSort | Unset = UNSET,
+    q: str | Unset = UNSET,
+) -> SandboxScheduleExecutionList | None:
+    """List Sandbox Schedule Executions
+
+     Returns the execution history of a Sandbox's schedules (across all schedules of the sandbox), newest
+    first. Cursor-paginated via the `cursor` and `limit` query parameters. Each item records the HTTP
+    status of submitting the scheduled command and the process name for log lookup.
+
+    Args:
+        sandbox_name (str):
+        limit (int | Unset):  Default: 20.
+        cursor (str | Unset):
+        sort (ListSandboxScheduleExecutionsSort | Unset):
+        q (str | Unset):
+
+    Raises:
+        errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
+        httpx.TimeoutException: If the request takes longer than Client.timeout.
+
+    Returns:
+        SandboxScheduleExecutionList
+    """
+
+    return sync_detailed(
+        sandbox_name=sandbox_name,
+        client=client,
+        limit=limit,
+        cursor=cursor,
+        sort=sort,
+        q=q,
+    ).parsed
+
+
+async def asyncio_detailed(
+    sandbox_name: str,
+    *,
+    client: Client,
+    limit: int | Unset = 20,
+    cursor: str | Unset = UNSET,
+    sort: ListSandboxScheduleExecutionsSort | Unset = UNSET,
+    q: str | Unset = UNSET,
+) -> Response[SandboxScheduleExecutionList]:
+    """List Sandbox Schedule Executions
+
+     Returns the execution history of a Sandbox's schedules (across all schedules of the sandbox), newest
+    first. Cursor-paginated via the `cursor` and `limit` query parameters. Each item records the HTTP
+    status of submitting the scheduled command and the process name for log lookup.
+
+    Args:
+        sandbox_name (str):
+        limit (int | Unset):  Default: 20.
+        cursor (str | Unset):
+        sort (ListSandboxScheduleExecutionsSort | Unset):
+        q (str | Unset):
+
+    Raises:
+        errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
+        httpx.TimeoutException: If the request takes longer than Client.timeout.
+
+    Returns:
+        Response[SandboxScheduleExecutionList]
+    """
+
+    kwargs = _get_kwargs(
+        sandbox_name=sandbox_name,
+        limit=limit,
+        cursor=cursor,
+        sort=sort,
+        q=q,
+    )
+
+    response = await client.get_async_httpx_client().request(**kwargs)
+
+    return _build_response(client=client, response=response)
+
+
+async def asyncio(
+    sandbox_name: str,
+    *,
+    client: Client,
+    limit: int | Unset = 20,
+    cursor: str | Unset = UNSET,
+    sort: ListSandboxScheduleExecutionsSort | Unset = UNSET,
+    q: str | Unset = UNSET,
+) -> SandboxScheduleExecutionList | None:
+    """List Sandbox Schedule Executions
+
+     Returns the execution history of a Sandbox's schedules (across all schedules of the sandbox), newest
+    first. Cursor-paginated via the `cursor` and `limit` query parameters. Each item records the HTTP
+    status of submitting the scheduled command and the process name for log lookup.
+
+    Args:
+        sandbox_name (str):
+        limit (int | Unset):  Default: 20.
+        cursor (str | Unset):
+        sort (ListSandboxScheduleExecutionsSort | Unset):
+        q (str | Unset):
+
+    Raises:
+        errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
+        httpx.TimeoutException: If the request takes longer than Client.timeout.
+
+    Returns:
+        SandboxScheduleExecutionList
+    """
+
+    return (
+        await asyncio_detailed(
+            sandbox_name=sandbox_name,
+            client=client,
+            limit=limit,
+            cursor=cursor,
+            sort=sort,
+            q=q,
+        )
+    ).parsed

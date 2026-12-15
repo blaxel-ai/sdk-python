@@ -1,4 +1,7 @@
-from typing import TYPE_CHECKING, Any, TypeVar, Union
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import TYPE_CHECKING, Any, TypeVar
 
 from attrs import define as _attrs_define
 from attrs import field as _attrs_field
@@ -9,6 +12,7 @@ from ..types import UNSET, Unset
 
 if TYPE_CHECKING:
     from ..models.env import Env
+    from ..models.port import Port
 
 
 T = TypeVar("T", bound="FunctionRuntime")
@@ -19,33 +23,34 @@ class FunctionRuntime:
     """Runtime configuration defining how the MCP server function is deployed and scaled
 
     Attributes:
-        envs (Union[Unset, list['Env']]): Environment variables injected into the function. Supports Kubernetes EnvVar
-            format with valueFrom references.
-        generation (Union[Unset, FunctionRuntimeGeneration]): Infrastructure generation: mk2 (containers, 2-10s cold
-            starts, 15+ global regions) or mk3 (microVMs, sub-25ms cold starts) Example: mk3.
-        image (Union[Unset, str]): Container image built by Blaxel when deploying with 'bl deploy'. This field is auto-
+        envs (list[Env] | Unset): Environment variables injected into the function. Supports Kubernetes EnvVar format
+            with valueFrom references.
+        generation (FunctionRuntimeGeneration | Unset): Infrastructure generation: mk2 (containers, 2-10s cold starts,
+            15+ global regions) or mk3 (microVMs, sub-25ms cold starts) Example: mk3.
+        image (str | Unset): Container image built by Blaxel when deploying with 'bl deploy'. This field is auto-
             populated during deployment.
-        max_scale (Union[Unset, int]): Maximum number of concurrent function instances for auto-scaling Example: 10.
-        memory (Union[Unset, int]): Memory allocation in megabytes. Also determines CPU allocation (CPU cores = memory
-            in MB / 2048, e.g., 4096MB = 2 CPUs). Example: 2048.
-        min_scale (Union[Unset, int]): Minimum instances to keep warm. Set to 1+ to eliminate cold starts, 0 for scale-
-            to-zero.
-        transport (Union[Unset, FunctionRuntimeTransport]): Transport compatibility for the MCP, can be "websocket" or
-            "http-stream" Example: http-stream.
+        max_scale (int | Unset): Maximum number of concurrent function instances for auto-scaling Example: 10.
+        memory (int | Unset): Memory allocation in megabytes. Also determines CPU allocation (CPU cores = memory in MB /
+            2048, e.g., 4096MB = 2 CPUs). Example: 2048.
+        min_scale (int | Unset): Minimum instances to keep warm. Set to 1+ to eliminate cold starts, 0 for scale-to-
+            zero. Example: 0.
+        ports (list[Port] | Unset): Set of ports for a resource
+        transport (FunctionRuntimeTransport | Unset): Transport compatibility for the MCP, can be "websocket" or "http-
+            stream" Example: http-stream.
     """
 
-    envs: Union[Unset, list["Env"]] = UNSET
-    generation: Union[Unset, FunctionRuntimeGeneration] = UNSET
-    image: Union[Unset, str] = UNSET
-    max_scale: Union[Unset, int] = UNSET
-    memory: Union[Unset, int] = UNSET
-    min_scale: Union[Unset, int] = UNSET
-    transport: Union[Unset, FunctionRuntimeTransport] = UNSET
+    envs: list[Env] | Unset = UNSET
+    generation: FunctionRuntimeGeneration | Unset = UNSET
+    image: str | Unset = UNSET
+    max_scale: int | Unset = UNSET
+    memory: int | Unset = UNSET
+    min_scale: int | Unset = UNSET
+    ports: list[Port] | Unset = UNSET
+    transport: FunctionRuntimeTransport | Unset = UNSET
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
-
-        envs: Union[Unset, list[dict[str, Any]]] = UNSET
+        envs: list[dict[str, Any]] | Unset = UNSET
         if not isinstance(self.envs, Unset):
             envs = []
             for envs_item_data in self.envs:
@@ -55,7 +60,7 @@ class FunctionRuntime:
                     envs_item = envs_item_data.to_dict()
                 envs.append(envs_item)
 
-        generation: Union[Unset, str] = UNSET
+        generation: str | Unset = UNSET
         if not isinstance(self.generation, Unset):
             generation = self.generation.value
 
@@ -67,7 +72,17 @@ class FunctionRuntime:
 
         min_scale = self.min_scale
 
-        transport: Union[Unset, str] = UNSET
+        ports: list[dict[str, Any]] | Unset = UNSET
+        if not isinstance(self.ports, Unset):
+            ports = []
+            for componentsschemas_ports_item_data in self.ports:
+                if type(componentsschemas_ports_item_data) is dict:
+                    componentsschemas_ports_item = componentsschemas_ports_item_data
+                else:
+                    componentsschemas_ports_item = componentsschemas_ports_item_data.to_dict()
+                ports.append(componentsschemas_ports_item)
+
+        transport: str | Unset = UNSET
         if not isinstance(self.transport, Unset):
             transport = self.transport.value
 
@@ -86,18 +101,21 @@ class FunctionRuntime:
             field_dict["memory"] = memory
         if min_scale is not UNSET:
             field_dict["minScale"] = min_scale
+        if ports is not UNSET:
+            field_dict["ports"] = ports
         if transport is not UNSET:
             field_dict["transport"] = transport
 
         return field_dict
 
     @classmethod
-    def from_dict(cls: type[T], src_dict: dict[str, Any]) -> T | None:
-        from ..models.env import Env
+    def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T | None:
+        from ..models.env import Env  # noqa: PLC0415
+        from ..models.port import Port  # noqa: PLC0415
 
         if not src_dict:
             return None
-        d = src_dict.copy()
+        d = dict(src_dict)
         envs = []
         _envs = d.pop("envs", UNSET)
         for envs_item_data in _envs or []:
@@ -106,8 +124,8 @@ class FunctionRuntime:
             envs.append(envs_item)
 
         _generation = d.pop("generation", UNSET)
-        generation: Union[Unset, FunctionRuntimeGeneration]
-        if isinstance(_generation, Unset):
+        generation: FunctionRuntimeGeneration | Unset
+        if isinstance(_generation, Unset) or _generation == "":
             generation = UNSET
         else:
             generation = FunctionRuntimeGeneration(_generation)
@@ -120,9 +138,16 @@ class FunctionRuntime:
 
         min_scale = d.pop("minScale", d.pop("min_scale", UNSET))
 
+        ports = []
+        _ports = d.pop("ports", UNSET)
+        for componentsschemas_ports_item_data in _ports or []:
+            componentsschemas_ports_item = Port.from_dict(componentsschemas_ports_item_data)
+
+            ports.append(componentsschemas_ports_item)
+
         _transport = d.pop("transport", UNSET)
-        transport: Union[Unset, FunctionRuntimeTransport]
-        if isinstance(_transport, Unset):
+        transport: FunctionRuntimeTransport | Unset
+        if isinstance(_transport, Unset) or _transport == "":
             transport = UNSET
         else:
             transport = FunctionRuntimeTransport(_transport)
@@ -134,6 +159,7 @@ class FunctionRuntime:
             max_scale=max_scale,
             memory=memory,
             min_scale=min_scale,
+            ports=ports,
             transport=transport,
         )
 

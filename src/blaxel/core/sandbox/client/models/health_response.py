@@ -1,3 +1,6 @@
+from __future__ import annotations
+
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, TypeVar
 
 from attrs import define as _attrs_define
@@ -15,14 +18,15 @@ class HealthResponse:
     """
     Attributes:
         arch (str):  Example: amd64.
-        build_time (str):  Example: 2026-01-29 17:36:52+00:00.
+        build_time (str): Build time in RFC 3339 (UTC), or "unknown" for builds without it Example: 2026-01-29
+            17:36:52+00:00.
         git_commit (str):  Example: abc123.
         go_version (str):  Example: go1.25.0.
         last_upgrade (UpgradeStatus):
         os (str):  Example: linux.
-        started_at (str):  Example: 2026-01-29 18:45:49+00:00.
+        started_at (str): API start time in RFC 3339 Example: 2026-01-29 18:45:49+00:00.
         status (str):  Example: ok.
-        upgrade_count (int):
+        upgrade_count (int):  Example: 0.
         uptime (str):  Example: 1h30m.
         uptime_seconds (float):  Example: 5400.5.
         version (str):  Example: v0.1.0.
@@ -32,7 +36,7 @@ class HealthResponse:
     build_time: str
     git_commit: str
     go_version: str
-    last_upgrade: "UpgradeStatus"
+    last_upgrade: UpgradeStatus
     os: str
     started_at: str
     status: str
@@ -92,12 +96,12 @@ class HealthResponse:
         return field_dict
 
     @classmethod
-    def from_dict(cls: type[T], src_dict: dict[str, Any]) -> T | None:
-        from ..models.upgrade_status import UpgradeStatus
+    def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T | None:
+        from ..models.upgrade_status import UpgradeStatus  # noqa: PLC0415
 
         if not src_dict:
             return None
-        d = src_dict.copy()
+        d = dict(src_dict)
         arch = d.pop("arch")
 
         build_time = d.pop("buildTime") if "buildTime" in d else d.pop("build_time")

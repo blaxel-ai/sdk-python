@@ -8,12 +8,15 @@ import pytest_asyncio
 
 from blaxel.core.sandbox import SandboxInstance
 from tests.helpers import async_sleep, default_image, default_labels, unique_name
+from tests.helpers.echo import echo_host, echo_url
 
 from .helpers import (
     PROXY_HELPER_SCRIPT,
     default_region,
     lowercase_keys,
     parse_json_output,
+    parse_response_headers,
+    write_echo_url,
 )
 
 
@@ -38,37 +41,42 @@ class TestProxyComparison:
 
     @pytest_asyncio.fixture(autouse=True, scope="class", loop_scope="class")
     async def setup_sandboxes(self, request):
+        echo_hostname = await echo_host()
         request.cls.proxy_name = unique_name("cmp-proxy")
         request.cls.no_proxy_name = unique_name("cmp-noproxy")
 
         proxy_sb, no_proxy_sb = await asyncio.gather(
-            SandboxInstance.create({
-                "name": request.cls.proxy_name,
-                "image": default_image,
-                "region": default_region,
-                "labels": default_labels,
-                "network": {
-                    "proxy": {
-                        "routing": [
-                            {
-                                "destinations": ["httpbin.org"],
-                                "headers": {
-                                    "X-Proxy-Compare": "with-proxy",
-                                    "X-Api-Key": "{{SECRET:cmp-key}}",
+            SandboxInstance.create(
+                {
+                    "name": request.cls.proxy_name,
+                    "image": default_image,
+                    "region": default_region,
+                    "labels": default_labels,
+                    "network": {
+                        "proxy": {
+                            "routing": [
+                                {
+                                    "destinations": [echo_hostname],
+                                    "headers": {
+                                        "X-Proxy-Compare": "with-proxy",
+                                        "X-Api-Key": "{{SECRET:cmp-key}}",
+                                    },
+                                    "body": {"injected_field": "proxy-injected"},
+                                    "secrets": {"cmp-key": "comparison-secret-123"},
                                 },
-                                "body": {"injected_field": "proxy-injected"},
-                                "secrets": {"cmp-key": "comparison-secret-123"},
-                            },
-                        ],
+                            ],
+                        },
                     },
-                },
-            }),
-            SandboxInstance.create({
-                "name": request.cls.no_proxy_name,
-                "image": default_image,
-                "region": default_region,
-                "labels": default_labels,
-            }),
+                }
+            ),
+            SandboxInstance.create(
+                {
+                    "name": request.cls.no_proxy_name,
+                    "image": default_image,
+                    "region": default_region,
+                    "labels": default_labels,
+                }
+            ),
         )
         request.cls.proxy_sandbox = proxy_sb
         request.cls.no_proxy_sandbox = no_proxy_sb
@@ -76,14 +84,18 @@ class TestProxyComparison:
         await asyncio.gather(
             proxy_sb.fs.write("/tmp/proxy-test.js", PROXY_HELPER_SCRIPT),
             no_proxy_sb.fs.write("/tmp/proxy-test.js", PROXY_HELPER_SCRIPT),
+            write_echo_url(proxy_sb),
+            write_echo_url(no_proxy_sb),
         )
 
         # Warm up the proxy path: the proxy config may take a moment to propagate.
         for _ in range(10):
-            warmup = await proxy_sb.process.exec({
-                "command": "node /tmp/proxy-test.js GET https://httpbin.org/headers",
-                "wait_for_completion": True,
-            })
+            warmup = await proxy_sb.process.exec(
+                {
+                    "command": "node /tmp/proxy-test.js GET $(cat /tmp/echo-url)/headers",
+                    "wait_for_completion": True,
+                }
+            )
             if warmup.exit_code == 0:
                 try:
                     hdr = lowercase_keys(parse_json_output(warmup.logs)["headers"])
@@ -101,7 +113,7 @@ class TestProxyComparison:
                 pass
 
     async def test_proxy_injects_headers_no_proxy_does_not(self):
-        cmd = "node /tmp/proxy-test.js GET https://httpbin.org/headers"
+        cmd = "node /tmp/proxy-test.js GET $(cat /tmp/echo-url)/headers"
         proxy_result, no_proxy_result = await asyncio.gather(
             _timed_exec(self.proxy_sandbox, cmd),
             _timed_exec(self.no_proxy_sandbox, cmd),
@@ -114,11 +126,11 @@ class TestProxyComparison:
 
         assert proxy_headers["x-proxy-compare"] == "with-proxy"
         assert proxy_headers["x-api-key"] == "comparison-secret-123"
-        assert proxy_headers.get("x-blaxel-request-id") is not None
+        assert parse_response_headers(proxy_result["logs"]).get("x-blaxel-request-id") is not None
 
         assert no_proxy_headers.get("x-proxy-compare") is None
         assert no_proxy_headers.get("x-api-key") is None
-        assert no_proxy_headers.get("x-blaxel-request-id") is None
+        assert parse_response_headers(no_proxy_result["logs"]).get("x-blaxel-request-id") is None
 
         print(
             f"[compare GET headers] proxy: {proxy_result['duration_ms']}ms, "
@@ -128,7 +140,7 @@ class TestProxyComparison:
 
     async def test_proxy_injects_body_fields_no_proxy_does_not(self):
         cmd = (
-            """node /tmp/proxy-test.js POST https://httpbin.org/post """
+            """node /tmp/proxy-test.js POST $(cat /tmp/echo-url)/post """
             """'{}' '{"user_data":"original"}'"""
         )
         proxy_result, no_proxy_result = await asyncio.gather(
@@ -179,15 +191,20 @@ class TestProxyComparison:
         assert np_envs["NODE_EXTRA_CA_CERTS"] == "unset"
 
     async def test_both_sandboxes_reach_same_endpoint_successfully(self):
-        cmd = "node /tmp/proxy-test.js GET https://httpbin.org/get"
+        cmd = "node /tmp/proxy-test.js GET $(cat /tmp/echo-url)/get"
         proxy_result, no_proxy_result = await asyncio.gather(
             _timed_exec(self.proxy_sandbox, cmd),
             _timed_exec(self.no_proxy_sandbox, cmd),
         )
         assert proxy_result["exit_code"] == 0
         assert no_proxy_result["exit_code"] == 0
-        assert parse_json_output(proxy_result["logs"])["url"] == "https://httpbin.org/get"
-        assert parse_json_output(no_proxy_result["logs"])["url"] == "https://httpbin.org/get"
+
+        proxy_json = parse_json_output(proxy_result["logs"])
+        no_proxy_json = parse_json_output(no_proxy_result["logs"])
+
+        expected_url = await echo_url() + "/get"
+        assert proxy_json["url"] == expected_url
+        assert no_proxy_json["url"] == expected_url
         print(
             f"[compare GET /get] proxy: {proxy_result['duration_ms']}ms, "
             f"no-proxy: {no_proxy_result['duration_ms']}ms, "
@@ -200,8 +217,12 @@ class TestProxyComparison:
         no_proxy_times: list[int] = []
         for _ in range(iterations):
             p, np = await asyncio.gather(
-                _timed_exec(self.proxy_sandbox, "node /tmp/proxy-test.js GET https://httpbin.org/get"),
-                _timed_exec(self.no_proxy_sandbox, "node /tmp/proxy-test.js GET https://httpbin.org/get"),
+                _timed_exec(
+                    self.proxy_sandbox, "node /tmp/proxy-test.js GET $(cat /tmp/echo-url)/get"
+                ),
+                _timed_exec(
+                    self.no_proxy_sandbox, "node /tmp/proxy-test.js GET $(cat /tmp/echo-url)/get"
+                ),
             )
             assert p["exit_code"] == 0
             assert np["exit_code"] == 0
@@ -214,14 +235,10 @@ class TestProxyComparison:
         overhead_pct = (overhead_ms / no_proxy_avg * 100) if no_proxy_avg > 0 else 0.0
 
         print(
-            f"[latency benchmark] proxy avg: {proxy_avg:.0f}ms, "
-            f"no-proxy avg: {no_proxy_avg:.0f}ms"
+            f"[latency benchmark] proxy avg: {proxy_avg:.0f}ms, no-proxy avg: {no_proxy_avg:.0f}ms"
         )
+        print(f"[latency benchmark] overhead: {overhead_ms:.0f}ms ({overhead_pct:.1f}%)")
         print(
-            f"[latency benchmark] overhead: {overhead_ms:.0f}ms ({overhead_pct:.1f}%)"
-        )
-        print(
-            f"[latency benchmark] proxy samples: {proxy_times}, "
-            f"no-proxy samples: {no_proxy_times}"
+            f"[latency benchmark] proxy samples: {proxy_times}, no-proxy samples: {no_proxy_times}"
         )
         assert overhead_ms < 5000

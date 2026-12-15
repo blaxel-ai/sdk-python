@@ -13,10 +13,9 @@ from livekit.agents.llm import ChatContext  # noqa: E402
 
 from blaxel.livekit import bl_model  # noqa: E402
 from blaxel.livekit.model import get_livekit_model  # noqa: E402
+from tests.integration.model_config import MODEL_NAME  # noqa: E402
 
-TEST_MODELS = [
-    "sandbox-openai",
-]
+TEST_MODELS = [MODEL_NAME]
 
 
 async def _created_livekit_kwargs(provider_type: str, model: str, **kwargs):
@@ -29,7 +28,9 @@ async def _created_livekit_kwargs(provider_type: str, model: str, **kwargs):
         patch("blaxel.livekit.model.AsyncOpenAI", return_value=openai_client),
         patch("blaxel.livekit.model.openai.LLM", return_value=llm) as llm_factory,
     ):
-        result = await get_livekit_model("https://example.com/models/test", provider_type, model, **kwargs)
+        result = await get_livekit_model(
+            "https://example.com/models/test", provider_type, model, **kwargs
+        )
 
     assert result is llm
     return llm_factory.call_args.kwargs
