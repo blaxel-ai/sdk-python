@@ -1,11 +1,12 @@
 """Tests for sandbox functionality."""
 
 import os
-from unittest.mock import AsyncMock, MagicMock, call, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
+import httpx
 import pytest
 
-from blaxel.core.client.models import Metadata, Sandbox, SandboxSpec
+from blaxel.core.client.models import Metadata, Sandbox, SandboxLifecycle, SandboxSpec
 from blaxel.core.sandbox import (
     CodeInterpreter,
     SandboxAPIError,
@@ -30,12 +31,6 @@ def sandbox_instance(name: str, status: str = "DEPLOYED", cls=SandboxInstance):
 
 def conflict_error() -> SandboxAPIError:
     return SandboxAPIError("already exists", status_code=409)
-
-
-def conflict_error_with_code(code) -> SandboxAPIError:
-    error = SandboxAPIError("already exists", code=code)
-    error.code = code
-    return error
 
 
 @pytest.mark.asyncio
@@ -162,10 +157,7 @@ async def test_sandbox_forced_url_base():
 @pytest.mark.asyncio
 async def test_response_error():
     """Test ResponseError handling."""
-    # Mock an HTTP response with error
-    mock_response = MagicMock()
-    mock_response.status_code = 404
-    mock_response.reason_phrase = "Not Found"
+    mock_response = httpx.Response(404)
 
     error = ResponseError(mock_response)
     assert error.response.status_code == 404
@@ -220,203 +212,28 @@ async def test_create_forwards_create_if_not_exist_to_generated_client():
 
 
 @pytest.mark.asyncio
-async def test_create_if_not_exists_returns_existing_after_conflict():
-    existing = sandbox_instance("existing")
-
+async def test_create_if_not_exists_surfaces_conflict_without_retrying():
     with (
         patch.object(SandboxInstance, "create", new_callable=AsyncMock) as mock_create,
         patch.object(SandboxInstance, "get", new_callable=AsyncMock) as mock_get,
     ):
-        mock_create.side_effect = [conflict_error()]
-        mock_get.return_value = existing
+        mock_create.side_effect = conflict_error()
 
-        result = await SandboxInstance.create_if_not_exists({"name": "existing"})
+        with pytest.raises(SandboxAPIError) as raised:
+            await SandboxInstance.create_if_not_exists({"name": "taken"})
 
-        assert result is existing
-        mock_create.assert_awaited_once_with({"name": "existing"}, create_if_not_exist=True)
-        mock_get.assert_awaited_once_with("existing")
+        assert raised.value.status_code == 409
+        mock_create.assert_awaited_once_with({"name": "taken"}, create_if_not_exist=True)
+        mock_get.assert_not_called()
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("code", ["SANDBOX_ALREADY_EXISTS", "409", 409])
-async def test_create_if_not_exists_accepts_conflict_error_codes(code):
-    existing = sandbox_instance("existing")
-
-    with (
-        patch.object(SandboxInstance, "create", new_callable=AsyncMock) as mock_create,
-        patch.object(SandboxInstance, "get", new_callable=AsyncMock) as mock_get,
-    ):
-        mock_create.side_effect = [conflict_error_with_code(code)]
-        mock_get.return_value = existing
-
-        result = await SandboxInstance.create_if_not_exists({"name": "existing"})
-
-        assert result is existing
-        mock_get.assert_awaited_once_with("existing")
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("status", ["FAILED", "TERMINATED"])
-async def test_create_if_not_exists_retries_immediately_for_terminal_statuses(status):
-    replacement = sandbox_instance("stale")
-
-    with (
-        patch.object(SandboxInstance, "create", new_callable=AsyncMock) as mock_create,
-        patch.object(SandboxInstance, "get", new_callable=AsyncMock) as mock_get,
-    ):
-        mock_create.side_effect = [conflict_error(), replacement]
-        mock_get.return_value = sandbox_instance("stale", status)
-
-        result = await SandboxInstance.create_if_not_exists({"name": "stale"})
-
-        assert result is replacement
-        assert mock_get.await_count == 1
-        assert mock_create.await_args_list == [
-            call({"name": "stale"}, create_if_not_exist=True),
-            call({"name": "stale"}, create_if_not_exist=True),
-        ]
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("status", ["TERMINATING", "DELETING", "DEACTIVATING"])
-async def test_create_if_not_exists_waits_out_dying_record_before_retrying(status, monkeypatch):
-    import blaxel.core.sandbox.default.sandbox as default_sandbox
-
-    monkeypatch.setattr(default_sandbox, "TRANSIENT_STATUS_POLL_SECONDS", 0.001)
-    replacement = sandbox_instance("dying")
-
-    with (
-        patch.object(SandboxInstance, "create", new_callable=AsyncMock) as mock_create,
-        patch.object(SandboxInstance, "get", new_callable=AsyncMock) as mock_get,
-    ):
-        mock_create.side_effect = [conflict_error(), replacement]
-        mock_get.side_effect = [
-            sandbox_instance("dying", status),
-            sandbox_instance("dying", status),
-            sandbox_instance("dying", "TERMINATED"),
-            sandbox_instance("dying", "TERMINATED"),
-        ]
-
-        result = await SandboxInstance.create_if_not_exists({"name": "dying"})
-
-        assert result is replacement
-        assert mock_create.await_count == 2
-        # initial status check plus at least one poll while the record was dying
-        assert mock_get.await_count >= 2
-
-
-@pytest.mark.asyncio
-async def test_create_if_not_exists_retries_when_record_vanishes_before_status_check(
-    monkeypatch,
-):
-    import blaxel.core.sandbox.default.sandbox as default_sandbox
-
-    monkeypatch.setattr(default_sandbox, "TRANSIENT_STATUS_POLL_SECONDS", 0.001)
-    replacement = sandbox_instance("vanished")
-
-    with (
-        patch.object(SandboxInstance, "create", new_callable=AsyncMock) as mock_create,
-        patch.object(SandboxInstance, "get", new_callable=AsyncMock) as mock_get,
-    ):
-        mock_create.side_effect = [conflict_error(), replacement]
-        mock_get.side_effect = SandboxAPIError("Sandbox not found", status_code=404)
-
-        result = await SandboxInstance.create_if_not_exists({"name": "vanished"})
-
-        assert result is replacement
-        assert mock_create.await_count == 2
-
-
-@pytest.mark.asyncio
-async def test_create_if_not_exists_propagates_non_404_status_check_errors():
-    with (
-        patch.object(SandboxInstance, "create", new_callable=AsyncMock) as mock_create,
-        patch.object(SandboxInstance, "get", new_callable=AsyncMock) as mock_get,
-    ):
-        mock_create.side_effect = [conflict_error()]
-        mock_get.side_effect = SandboxAPIError("internal error", status_code=500)
+async def test_create_if_not_exists_propagates_create_errors():
+    with patch.object(SandboxInstance, "create", new_callable=AsyncMock) as mock_create:
+        mock_create.side_effect = SandboxAPIError("internal error", status_code=500)
 
         with pytest.raises(SandboxAPIError, match="internal error"):
             await SandboxInstance.create_if_not_exists({"name": "broken"})
-
-
-@pytest.mark.asyncio
-async def test_create_if_not_exists_retries_promptly_when_dying_record_disappears(
-    monkeypatch,
-):
-    import blaxel.core.sandbox.default.sandbox as default_sandbox
-
-    monkeypatch.setattr(default_sandbox, "TRANSIENT_STATUS_POLL_SECONDS", 0.001)
-    replacement = sandbox_instance("gone")
-
-    with (
-        patch.object(SandboxInstance, "create", new_callable=AsyncMock) as mock_create,
-        patch.object(SandboxInstance, "get", new_callable=AsyncMock) as mock_get,
-    ):
-        mock_create.side_effect = [conflict_error(), replacement]
-        mock_get.side_effect = [
-            sandbox_instance("gone", "DELETING"),
-            SandboxAPIError("not found", status_code=404),
-        ]
-
-        result = await SandboxInstance.create_if_not_exists({"name": "gone"})
-
-        assert result is replacement
-        assert mock_create.await_count == 2
-
-
-@pytest.mark.asyncio
-async def test_create_if_not_exists_handles_recreate_race_after_terminal_status():
-    winner = sandbox_instance("race")
-
-    with (
-        patch.object(SandboxInstance, "create", new_callable=AsyncMock) as mock_create,
-        patch.object(SandboxInstance, "get", new_callable=AsyncMock) as mock_get,
-    ):
-        mock_create.side_effect = [conflict_error(), conflict_error()]
-        mock_get.side_effect = [sandbox_instance("race", "TERMINATED"), winner]
-
-        result = await SandboxInstance.create_if_not_exists({"name": "race"})
-
-        assert result is winner
-        assert mock_create.await_count == 2
-        assert mock_get.await_args_list == [call("race"), call("race")]
-
-
-@pytest.mark.asyncio
-async def test_create_if_not_exists_gives_up_when_record_stays_dying(monkeypatch):
-    import blaxel.core.sandbox.default.sandbox as default_sandbox
-
-    monkeypatch.setattr(default_sandbox, "TRANSIENT_STATUS_POLL_SECONDS", 0.001)
-    monkeypatch.setattr(default_sandbox, "TRANSIENT_STATUS_MAX_WAIT_SECONDS", 0.01)
-
-    with (
-        patch.object(SandboxInstance, "create", new_callable=AsyncMock) as mock_create,
-        patch.object(SandboxInstance, "get", new_callable=AsyncMock) as mock_get,
-    ):
-        mock_create.side_effect = conflict_error()
-        mock_get.return_value = sandbox_instance("stuck", "DELETING")
-
-        with pytest.raises(RuntimeError, match="Last conflicting status: DELETING"):
-            await SandboxInstance.create_if_not_exists({"name": "stuck"})
-
-        assert mock_create.await_count == 3
-
-
-@pytest.mark.asyncio
-async def test_create_if_not_exists_stops_after_bounded_attempts():
-    with (
-        patch.object(SandboxInstance, "create", new_callable=AsyncMock) as mock_create,
-        patch.object(SandboxInstance, "get", new_callable=AsyncMock) as mock_get,
-    ):
-        mock_create.side_effect = conflict_error()
-        mock_get.return_value = sandbox_instance("stuck", "TERMINATED")
-
-        with pytest.raises(RuntimeError, match="Unable to create sandbox after 3 attempts"):
-            await SandboxInstance.create_if_not_exists({"name": "stuck"})
-
-        assert mock_create.await_count == 3
-        assert mock_get.await_count == 3
 
 
 @pytest.mark.asyncio
@@ -492,197 +309,27 @@ def test_sync_create_forwards_create_if_not_exist_to_generated_client():
         assert mock_create_sandbox.call_args.kwargs["create_if_not_exist"] is True
 
 
-def test_sync_create_if_not_exists_returns_existing_after_conflict():
-    existing = sandbox_instance("existing", cls=SyncSandboxInstance)
-
+def test_sync_create_if_not_exists_surfaces_conflict_without_retrying():
     with (
         patch.object(SyncSandboxInstance, "create") as mock_create,
         patch.object(SyncSandboxInstance, "get") as mock_get,
     ):
-        mock_create.side_effect = [conflict_error()]
-        mock_get.return_value = existing
+        mock_create.side_effect = conflict_error()
 
-        result = SyncSandboxInstance.create_if_not_exists({"name": "existing"})
+        with pytest.raises(SandboxAPIError) as raised:
+            SyncSandboxInstance.create_if_not_exists({"name": "taken"})
 
-        assert result is existing
-        mock_create.assert_called_once_with({"name": "existing"}, create_if_not_exist=True)
-        mock_get.assert_called_once_with("existing")
-
-
-@pytest.mark.parametrize("code", ["SANDBOX_ALREADY_EXISTS", "409", 409])
-def test_sync_create_if_not_exists_accepts_conflict_error_codes(code):
-    existing = sandbox_instance("existing", cls=SyncSandboxInstance)
-
-    with (
-        patch.object(SyncSandboxInstance, "create") as mock_create,
-        patch.object(SyncSandboxInstance, "get") as mock_get,
-    ):
-        mock_create.side_effect = [conflict_error_with_code(code)]
-        mock_get.return_value = existing
-
-        result = SyncSandboxInstance.create_if_not_exists({"name": "existing"})
-
-        assert result is existing
-        mock_get.assert_called_once_with("existing")
+        assert raised.value.status_code == 409
+        mock_create.assert_called_once_with({"name": "taken"}, create_if_not_exist=True)
+        mock_get.assert_not_called()
 
 
-@pytest.mark.parametrize("status", ["FAILED", "TERMINATED"])
-def test_sync_create_if_not_exists_retries_immediately_for_terminal_statuses(status):
-    replacement = sandbox_instance("stale", cls=SyncSandboxInstance)
-
-    with (
-        patch.object(SyncSandboxInstance, "create") as mock_create,
-        patch.object(SyncSandboxInstance, "get") as mock_get,
-    ):
-        mock_create.side_effect = [conflict_error(), replacement]
-        mock_get.return_value = sandbox_instance("stale", status, cls=SyncSandboxInstance)
-
-        result = SyncSandboxInstance.create_if_not_exists({"name": "stale"})
-
-        assert result is replacement
-        assert mock_get.call_count == 1
-        assert mock_create.call_args_list == [
-            call({"name": "stale"}, create_if_not_exist=True),
-            call({"name": "stale"}, create_if_not_exist=True),
-        ]
-
-
-@pytest.mark.parametrize("status", ["TERMINATING", "DELETING", "DEACTIVATING"])
-def test_sync_create_if_not_exists_waits_out_dying_record_before_retrying(status, monkeypatch):
-    import blaxel.core.sandbox.sync.sandbox as sync_sandbox
-
-    monkeypatch.setattr(sync_sandbox, "TRANSIENT_STATUS_POLL_SECONDS", 0.001)
-    replacement = sandbox_instance("dying", cls=SyncSandboxInstance)
-
-    with (
-        patch.object(SyncSandboxInstance, "create") as mock_create,
-        patch.object(SyncSandboxInstance, "get") as mock_get,
-    ):
-        mock_create.side_effect = [conflict_error(), replacement]
-        mock_get.side_effect = [
-            sandbox_instance("dying", status, cls=SyncSandboxInstance),
-            sandbox_instance("dying", status, cls=SyncSandboxInstance),
-            sandbox_instance("dying", "TERMINATED", cls=SyncSandboxInstance),
-            sandbox_instance("dying", "TERMINATED", cls=SyncSandboxInstance),
-        ]
-
-        result = SyncSandboxInstance.create_if_not_exists({"name": "dying"})
-
-        assert result is replacement
-        assert mock_create.call_count == 2
-        # initial status check plus at least one poll while the record was dying
-        assert mock_get.call_count >= 2
-
-
-def test_sync_create_if_not_exists_retries_promptly_when_dying_record_disappears(
-    monkeypatch,
-):
-    import blaxel.core.sandbox.sync.sandbox as sync_sandbox
-
-    monkeypatch.setattr(sync_sandbox, "TRANSIENT_STATUS_POLL_SECONDS", 0.001)
-    replacement = sandbox_instance("gone", cls=SyncSandboxInstance)
-
-    with (
-        patch.object(SyncSandboxInstance, "create") as mock_create,
-        patch.object(SyncSandboxInstance, "get") as mock_get,
-    ):
-        mock_create.side_effect = [conflict_error(), replacement]
-        mock_get.side_effect = [
-            sandbox_instance("gone", "DELETING", cls=SyncSandboxInstance),
-            SandboxAPIError("Sandbox not found", status_code=404),
-        ]
-
-        result = SyncSandboxInstance.create_if_not_exists({"name": "gone"})
-
-        assert result is replacement
-        assert mock_create.call_count == 2
-
-
-def test_sync_create_if_not_exists_handles_recreate_race_after_terminal_status():
-    winner = sandbox_instance("race", cls=SyncSandboxInstance)
-
-    with (
-        patch.object(SyncSandboxInstance, "create") as mock_create,
-        patch.object(SyncSandboxInstance, "get") as mock_get,
-    ):
-        mock_create.side_effect = [conflict_error(), conflict_error()]
-        mock_get.side_effect = [
-            sandbox_instance("race", "TERMINATED", cls=SyncSandboxInstance),
-            winner,
-        ]
-
-        result = SyncSandboxInstance.create_if_not_exists({"name": "race"})
-
-        assert result is winner
-        assert mock_create.call_count == 2
-        assert mock_get.call_args_list == [call("race"), call("race")]
-
-
-def test_sync_create_if_not_exists_retries_when_record_vanishes_before_status_check(
-    monkeypatch,
-):
-    import blaxel.core.sandbox.sync.sandbox as sync_sandbox
-
-    monkeypatch.setattr(sync_sandbox, "TRANSIENT_STATUS_POLL_SECONDS", 0.001)
-    replacement = sandbox_instance("vanished", cls=SyncSandboxInstance)
-
-    with (
-        patch.object(SyncSandboxInstance, "create") as mock_create,
-        patch.object(SyncSandboxInstance, "get") as mock_get,
-    ):
-        mock_create.side_effect = [conflict_error(), replacement]
-        mock_get.side_effect = SandboxAPIError("Sandbox not found", status_code=404)
-
-        result = SyncSandboxInstance.create_if_not_exists({"name": "vanished"})
-
-        assert result is replacement
-        assert mock_create.call_count == 2
-
-
-def test_sync_create_if_not_exists_propagates_non_404_status_check_errors():
-    with (
-        patch.object(SyncSandboxInstance, "create") as mock_create,
-        patch.object(SyncSandboxInstance, "get") as mock_get,
-    ):
-        mock_create.side_effect = [conflict_error()]
-        mock_get.side_effect = SandboxAPIError("internal error", status_code=500)
+def test_sync_create_if_not_exists_propagates_create_errors():
+    with patch.object(SyncSandboxInstance, "create") as mock_create:
+        mock_create.side_effect = SandboxAPIError("internal error", status_code=500)
 
         with pytest.raises(SandboxAPIError, match="internal error"):
             SyncSandboxInstance.create_if_not_exists({"name": "broken"})
-
-
-def test_sync_create_if_not_exists_gives_up_when_record_stays_dying(monkeypatch):
-    import blaxel.core.sandbox.sync.sandbox as sync_sandbox
-
-    monkeypatch.setattr(sync_sandbox, "TRANSIENT_STATUS_POLL_SECONDS", 0.001)
-    monkeypatch.setattr(sync_sandbox, "TRANSIENT_STATUS_MAX_WAIT_SECONDS", 0.01)
-
-    with (
-        patch.object(SyncSandboxInstance, "create") as mock_create,
-        patch.object(SyncSandboxInstance, "get") as mock_get,
-    ):
-        mock_create.side_effect = conflict_error()
-        mock_get.return_value = sandbox_instance("stuck", "DELETING", cls=SyncSandboxInstance)
-
-        with pytest.raises(RuntimeError, match="Last conflicting status: DELETING"):
-            SyncSandboxInstance.create_if_not_exists({"name": "stuck"})
-
-        assert mock_create.call_count == 3
-
-
-def test_sync_create_if_not_exists_stops_after_bounded_attempts():
-    with (
-        patch.object(SyncSandboxInstance, "create") as mock_create,
-        patch.object(SyncSandboxInstance, "get") as mock_get,
-    ):
-        mock_create.side_effect = conflict_error()
-        mock_get.return_value = sandbox_instance("stuck", "TERMINATED", cls=SyncSandboxInstance)
-
-        with pytest.raises(RuntimeError, match="Unable to create sandbox after 3 attempts"):
-            SyncSandboxInstance.create_if_not_exists({"name": "stuck"})
-
-        assert mock_create.call_count == 3
-        assert mock_get.call_count == 3
 
 
 def test_sync_code_interpreter_create_forwards_create_if_not_exist():
@@ -886,6 +533,34 @@ async def test_fork_forwards_application_options_and_snapshot():
 
 
 @pytest.mark.asyncio
+async def test_fork_sends_lifecycle_only_when_given():
+    sandbox = sandbox_instance("my-sandbox")
+    lifecycle = {
+        "expirationPolicies": [{"type": "ttl-max-age", "value": "45m", "action": "delete"}]
+    }
+
+    with patch(
+        "blaxel.core.sandbox.default.sandbox.fork_sandbox", new_callable=AsyncMock
+    ) as mock_fork:
+        mock_fork.return_value = MagicMock()
+
+        await sandbox.fork("inherited")
+        assert "lifecycle" not in mock_fork.call_args.kwargs["body"].to_dict()
+
+        await sandbox.fork("requested", lifecycle=SandboxLifecycle.from_dict(lifecycle))
+        assert mock_fork.call_args.kwargs["body"].to_dict()["lifecycle"] == lifecycle
+
+        await sandbox.fork("requested", lifecycle=lifecycle)
+        assert mock_fork.call_args.kwargs["body"].to_dict()["lifecycle"] == lifecycle
+
+        await sandbox.fork(
+            "requested",
+            lifecycle={"expiration_policies": lifecycle["expirationPolicies"]},
+        )
+        assert mock_fork.call_args.kwargs["body"].to_dict()["lifecycle"] == lifecycle
+
+
+@pytest.mark.asyncio
 async def test_snapshot_sends_optional_name():
     sandbox = sandbox_instance("my-sandbox")
 
@@ -940,13 +615,20 @@ def test_sync_fork_and_snapshot_helpers():
         mock_fork.return_value = MagicMock()
         mock_snapshot.return_value = MagicMock()
 
-        sandbox.fork("my-sandbox-copy", snapshot_id="snap_abc123")
+        sandbox.fork(
+            "my-sandbox-copy",
+            snapshot_id="snap_abc123",
+            lifecycle={"expirationPolicies": [{"type": "ttl-idle", "value": "1h"}]},
+        )
         sandbox.snapshot("before")
 
         fork_body = mock_fork.call_args.kwargs["body"]
         assert fork_body.target_name == "my-sandbox-copy"
         assert fork_body.target_type == "sandbox"
         assert fork_body.snapshot_id == "snap_abc123"
+        assert fork_body.to_dict()["lifecycle"] == {
+            "expirationPolicies": [{"type": "ttl-idle", "value": "1h"}]
+        }
         assert mock_snapshot.call_args.kwargs["body"].name == "before"
 
 
@@ -977,6 +659,7 @@ def updatable_sandbox(name="my-sandbox", cls=SandboxInstance):
 UPDATE_CALLS = [
     ("update_metadata", lambda: SandboxUpdateMetadata(labels={"team": "core"})),
     ("update_ttl", lambda: "10m"),
+    ("update_envs", lambda: {"PORT": "3000"}),
     ("update_lifecycle", lambda: None),
     ("update_network", lambda: SandboxUpdateNetwork(network=None)),
 ]
@@ -1087,3 +770,97 @@ def test_sync_delete_raises_on_error_response():
 
         with pytest.raises(SandboxAPIError, match="control plane exploded"):
             SyncSandboxInstance.delete("my-sandbox")
+
+
+def sandbox_with_envs(*envs, cls=SandboxInstance):
+    return cls(
+        Sandbox.from_dict(
+            {
+                "metadata": {"name": "my-sandbox"},
+                "spec": {"runtime": {"image": "blaxel/base-image:latest", "envs": list(envs)}},
+            }
+        )
+    )
+
+
+async def sent_envs(envs, current=(), **kwargs):
+    with (
+        patch.object(SandboxInstance, "get", new_callable=AsyncMock) as mock_get,
+        patch(
+            "blaxel.core.sandbox.default.sandbox.update_sandbox", new_callable=AsyncMock
+        ) as mock_update,
+    ):
+        mock_get.return_value = sandbox_with_envs(*current)
+        mock_update.return_value = Sandbox(metadata=Metadata(name="my-sandbox"), spec=SandboxSpec())
+        await SandboxInstance.update_envs("my-sandbox", envs, **kwargs)
+    body = mock_update.call_args.kwargs["body"]
+    assert body["spec"]["runtime"]["image"] == "blaxel/base-image:latest"
+    return body["spec"]["runtime"]["envs"]
+
+
+@pytest.mark.asyncio
+async def test_update_envs_merges_mapping_and_removes_none():
+    current = [
+        {"name": "KEEP", "value": "1"},
+        {"name": "PORT", "value": "80"},
+        {"name": "DEBUG", "value": "true"},
+    ]
+    envs = await sent_envs({"PORT": "3000", "DEBUG": None, "NEW": "x"}, current)
+    assert envs == [
+        {"name": "KEEP", "value": "1"},
+        {"name": "PORT", "value": "3000"},
+        {"name": "NEW", "value": "x"},
+    ]
+
+
+@pytest.mark.asyncio
+async def test_update_envs_list_keeps_secret_flag():
+    from blaxel.core.client.models import Env
+
+    envs = await sent_envs(
+        [Env(name="API_KEY", value="k", secret=True), {"name": "PORT", "value": "1"}],
+        [{"name": "API_KEY", "value": "old"}],
+    )
+    assert envs == [
+        {"name": "API_KEY", "value": "k", "secret": True},
+        {"name": "PORT", "value": "1"},
+    ]
+
+
+@pytest.mark.asyncio
+async def test_update_envs_mapping_keeps_secret_flag():
+    envs = await sent_envs(
+        {"API_KEY": "rotated"}, [{"name": "API_KEY", "value": "****", "secret": True}]
+    )
+    assert envs == [{"name": "API_KEY", "value": "rotated", "secret": True}]
+
+
+@pytest.mark.asyncio
+async def test_update_envs_replace_drops_current():
+    envs = await sent_envs({"ONLY": "1"}, [{"name": "OLD", "value": "1"}], replace=True)
+    assert envs == [{"name": "ONLY", "value": "1"}]
+
+
+@pytest.mark.asyncio
+async def test_update_envs_rejects_unnamed_env():
+    with pytest.raises(ValueError, match="without a name") as excinfo:
+        await sent_envs([{"value": "s3cr3t", "secret": True}])
+    assert "s3cr3t" not in str(excinfo.value)
+
+
+def test_sync_update_envs_merges():
+    with (
+        patch.object(SyncSandboxInstance, "get") as mock_get,
+        patch("blaxel.core.sandbox.sync.sandbox.update_sandbox") as mock_update,
+    ):
+        mock_get.return_value = sandbox_with_envs(
+            {"name": "A", "value": "1"}, cls=SyncSandboxInstance
+        )
+        mock_update.return_value = Sandbox(metadata=Metadata(name="my-sandbox"), spec=SandboxSpec())
+        result = SyncSandboxInstance.update_envs("my-sandbox", {"B": "2"})
+
+    assert isinstance(result, SyncSandboxInstance)
+    assert mock_update.call_args.kwargs["body"]["spec"]["runtime"]["envs"] == [
+        {"name": "A", "value": "1"},
+        {"name": "B", "value": "2"},
+    ]
