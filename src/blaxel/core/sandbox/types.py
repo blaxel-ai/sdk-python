@@ -517,14 +517,89 @@ class ResponseError(BlaxelError):
 
     @classmethod
     def from_api_response(cls, response: ApiResponse[Any]) -> "ResponseError":
-        """Wrap a generated-client ``Response`` so every sandbox call raises one error type."""
-        return cls(
+        """Wrap a generated-client ``Response`` so every sandbox call raises one error type.
+
+        A response the gateway answered itself becomes a ``GatewayError``.
+        """
+        return response_error(
             httpx.Response(
                 int(response.status_code),
                 content=response.content,
                 headers=dict(response.headers),
             )
         )
+
+
+# Gateway codes the SDK knows can clear on their own. Any other code, including
+# ones newer than this SDK (such as WORKLOAD_TERMINATED), is never retryable.
+_TRANSIENT_GATEWAY_CODES = frozenset(
+    {
+        "WORKLOAD_UNAVAILABLE",
+        "ROUTING_UNAVAILABLE",
+        "UPSTREAM_CONNECT_FAILED",
+        "UPSTREAM_CONNECT_TIMEOUT",
+        "UPSTREAM_TIMEOUT",
+        "GATEWAY_INTERNAL_ERROR",
+    }
+)
+
+
+class GatewayError(ResponseError):
+    """The Blaxel gateway answered for the sandbox: the request did not reach it, or it is gone.
+
+    The gateway marks these answers with ``X-Blaxel-Source: platform``. ``code``
+    is the gateway's error code (for example ``WORKLOAD_UNAVAILABLE`` while the
+    sandbox is not running, or ``WORKLOAD_TERMINATED`` once it was deleted and
+    must be recreated), and ``str(error)`` starts with it::
+
+        WORKLOAD_UNAVAILABLE (404): Resource sandbox/my-sandbox is currently not available
+
+    ``status``, ``dispatch_state`` (``not_dispatched`` or ``dispatched_unknown``),
+    ``safe_to_retry_request`` and ``action`` come from the gateway's error body.
+    ``retryable`` is True only for a code this SDK knows to be temporary that
+    the gateway did not mark as final, so an unknown code is never retried.
+    A subclass of ``ResponseError``: ``except ResponseError`` still catches it.
+    """
+
+    def __init__(self, response: httpx.Response):
+        super().__init__(response)
+        code = self.code if isinstance(self.code, str) and self.code else None
+        if code is None:
+            code = response.headers.get("x-blaxel-error-code") or None
+        self.code = code
+        if self.dispatch_state is None:
+            self.dispatch_state = response.headers.get("x-blaxel-dispatch-state") or None
+        self.retryable = code in _TRANSIENT_GATEWAY_CODES and self.retryable is not False
+        reason = self._gateway_message() or response.reason_phrase or "gateway error"
+        self.message = reason
+        self.args = (f"{code or 'GATEWAY_ERROR'} ({response.status_code}): {reason}",)
+
+    def _gateway_message(self) -> str | None:
+        error = self.body.get("error") if isinstance(self.body, dict) else None
+        message = error.get("message") if isinstance(error, dict) else None
+        return " ".join(message.split()) if isinstance(message, str) and message else None
+
+    def __str__(self) -> str:
+        return str(self.args[0])
+
+
+def is_gateway_response(response: httpx.Response) -> bool:
+    """True when the Blaxel gateway answered itself instead of forwarding to the sandbox."""
+    return (
+        not response.is_success
+        and response.headers.get("x-blaxel-source", "").strip().lower() == "platform"
+    )
+
+
+def response_error(response: httpx.Response) -> ResponseError:
+    """The error to raise for a failed sandbox response: ``GatewayError`` when the gateway answered."""
+    return GatewayError(response) if is_gateway_response(response) else ResponseError(response)
+
+
+def raise_if_gateway_error(response: httpx.Response) -> None:
+    """Raise ``GatewayError`` for a gateway answer; the response body must already be read."""
+    if is_gateway_response(response):
+        raise GatewayError(response)
 
 
 ParsedT = TypeVar("ParsedT")
