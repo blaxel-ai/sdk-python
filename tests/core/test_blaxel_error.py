@@ -9,6 +9,7 @@ import pytest
 
 from blaxel.core import (
     ApplicationAPIError,
+    BlaxelApiErrorBody,
     BlaxelError,
     BlaxelErrorCode,
     DriveAPIError,
@@ -23,6 +24,7 @@ from blaxel.core import (
 )
 from blaxel.core.client import errors
 from blaxel.core.client.api.compute import create_sandbox, get_sandbox
+from blaxel.core.client.api.images import get_image
 from blaxel.core.client.client import Client
 from blaxel.core.client.models.error import Error
 from blaxel.core.client.models.sandbox_error import SandboxError
@@ -305,7 +307,7 @@ def test_response_error_non_object_body(content, expected_body):
 @pytest.mark.parametrize(
     "status,cls_name", [(409, "ConflictError"), (429, "RateLimitError"), (418, "UnexpectedStatus")]
 )
-def test_generated_status_errors_keep_safe_messages_and_gain_metadata(module, status, cls_name):
+def test_generated_status_errors_show_api_reason_and_gain_metadata(module, status, cls_name):
     response = httpx.Response(status, json=PLATFORM, headers={"X-Cf-Request-Id": "safe-id"})
     error = module.from_response(status, response.content, response.headers, response=response)
     assert isinstance(error, getattr(module, cls_name))
@@ -316,7 +318,8 @@ def test_generated_status_errors_keep_safe_messages_and_gain_metadata(module, st
     assert error.body == PLATFORM
     assert_response_snapshot(error.response, response)
     assert error.request_id == "safe-id"
-    assert "workload" not in str(error)
+    assert str(error).endswith(" WORKLOAD_UNAVAILABLE: The workload is not available.")
+    assert "Do not recreate" not in str(error)
     assert error.message == str(error)
 
 
@@ -355,7 +358,8 @@ async def test_high_level_creation_metadata_sync_and_async(sync):
     assert error.body == ACTION
     assert error.request_id == "creation-id"
     assert_response_snapshot(error.response, response)
-    assert error.message == ACTION["message"]
+    # Create names the status and code in the message; the body keeps the API's own.
+    assert error.message == f"{ACTION['message']} (HTTP 409 SANDBOX_ALREADY_EXISTS)"
     if sync:
         client.get_httpx_client().close()
     else:
@@ -396,13 +400,17 @@ def test_modeled_creation_and_sandbox_error_values_are_unchanged():
     assert result2.to_dict() == {"error": "missing"}
 
 
-def test_generated_schema_mismatch_behavior_is_unchanged():
-    # Intercepting this parse failure would introduce a different error policy.
-    with pytest.raises(KeyError):
+def test_generated_schema_mismatch_raises_the_typed_status_error():
+    with pytest.raises(errors.UnexpectedStatus) as excinfo:
         create_sandbox._parse_response(
             client=Client(base_url="https://api.test"),
             response=httpx.Response(401, json=PLATFORM),
         )
+
+    assert excinfo.value.status_code == 401
+    assert excinfo.value.body == PLATFORM
+    assert excinfo.value.code == "WORKLOAD_UNAVAILABLE"
+    assert excinfo.value.retryable is True
 
 
 @pytest.mark.parametrize("sync", [True, False])
@@ -593,6 +601,74 @@ def test_known_code_literal_matches_typescript_contract():
     VOLUME_LOOKUP_FAILED BUILD_TRIGGER_ERROR PRESIGNED_URL_ERROR UPLOAD_UNAVAILABLE
     DEPLOYMENT_FAILED CLUSTER_GATEWAY_ERROR LOCKDOWN_ERROR PROXY_CONFIG_ERROR
     VALIDATED_DATA_ERROR WORKSPACE_DATA_MISSING CALLBACK_SEND_FAILED FORK_FAILED
-    HANDLER_ERROR INTERNAL_ERROR UNKNOWN_ERROR
+    HANDLER_ERROR INTERNAL_ERROR UNKNOWN_ERROR REQUEST_BLOCKED
+    WORKSPACE_ACCESS_DENIED REQUEST_EXCEEDS_LIMIT PLAN_LIMIT_REACHED ACCOUNT_SUSPENDED
+    FORK_LIMIT_REACHED ONLY_ONE_ALLOWED JOB_CAPACITY_EXCEEDED BUILD_QUEUE_FULL
+    RESOURCE_NOT_FOUND DRIVE_ACCESS_TOKEN_REQUIRED REGION_RATE_LIMIT_EXCEEDED
     """.split()
     assert set(get_args(BlaxelErrorCode)) == set(expected)
+
+
+def test_missing_image_is_not_a_gateway_404():
+    body: BlaxelApiErrorBody = {
+        "code": 404,
+        "error": "Image not found",
+        "error_code": "RESOURCE_NOT_FOUND",
+        "retryable": False,
+    }
+    transport = httpx.MockTransport(lambda _: httpx.Response(404, json=body))
+    with Client(base_url="https://api.test/v0", httpx_args={"transport": transport}) as client:
+        with pytest.raises(BlaxelError) as caught:
+            get_image.sync_detailed("sandbox", "missing", client=client)
+    assert caught.value.status == 404
+    assert is_blaxel_error(caught.value, "RESOURCE_NOT_FOUND")
+    assert caught.value.origin is None
+    assert not is_blaxel_error(
+        BlaxelError("gateway", status=404, body=PLATFORM), "RESOURCE_NOT_FOUND"
+    )
+
+
+def test_registered_error_code_wins_over_the_numeric_status_code():
+    body = {"error": "quota", "code": 429, "error_code": "QUOTA_EXCEEDED", "request_id": "trace-1"}
+    error = BlaxelError("quota", status=429, body=body, headers={"CF-Ray": "ray"})
+    assert error.code == "QUOTA_EXCEEDED"
+    assert is_blaxel_error(error, "QUOTA_EXCEEDED")
+    assert error.request_id == "trace-1"
+
+
+def test_v1_details_error_code_wins_over_the_generic_v1_code():
+    body = {
+        "code": "FORBIDDEN",
+        "message": "This API key does not have permission to perform this operation.",
+        "details": {
+            "error_code": "WORKSPACE_ACCESS_DENIED",
+            "retryable": False,
+            "safe_to_retry_request": False,
+            "dispatch_state": "not_dispatched",
+        },
+    }
+    error = BlaxelError("forbidden", status=403, body=body)
+    assert error.code == "WORKSPACE_ACCESS_DENIED"
+    assert error.retryable is False
+    assert error.safe_to_retry_request is False
+    assert error.dispatch_state == "not_dispatched"
+
+
+def test_x_should_retry_wins_over_the_body():
+    body = {"code": "SOMETHING", "retryable": True}
+    error = BlaxelError("x", status=429, body=body, headers={"X-Should-Retry": "false"})
+    assert error.retryable is False
+    error = BlaxelError(
+        "x", status=503, body={"retryable": False}, headers={"x-should-retry": "true"}
+    )
+    assert error.retryable is True
+
+
+@pytest.mark.parametrize("module", [errors, sandbox_errors])
+def test_typed_status_reads_error_code_before_the_numeric_code(module):
+    error = module.from_response(
+        429, b'{"error":"Image storage quota reached","code":429,"error_code":"QUOTA_EXCEEDED"}'
+    )
+    assert isinstance(error, module.QuotaExceededError)
+    assert error.error_code == "QUOTA_EXCEEDED"
+    assert error.retryable is False

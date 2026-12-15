@@ -22,6 +22,7 @@ from .common import (
     env,
     is_blaxel_error,
     settings,
+    verify_process_exited_webhook,
     verify_webhook_from_request,
     verify_webhook_signature,
 )
@@ -126,6 +127,7 @@ __all__ = [
     "SyncApplicationInstance",
     "ApplicationCreateConfiguration",
     "ApplicationAPIError",
+    "verify_process_exited_webhook",
     "verify_webhook_signature",
     "verify_webhook_from_request",
     "ImageInstance",

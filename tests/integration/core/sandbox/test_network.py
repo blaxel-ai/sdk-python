@@ -1,6 +1,6 @@
 import pytest
 
-from blaxel.core import SandboxInstance
+from blaxel.core import SandboxAPIError, SandboxInstance
 from blaxel.core.sandbox.types import SandboxUpdateNetwork
 from tests.helpers import (
     default_image,
@@ -17,6 +17,22 @@ from tests.helpers import (
 class TestSandboxUpdateNetwork:
     """Test sandbox update_network operations."""
 
+    async def test_proxy_cannot_be_enabled_by_update(self):
+        name = unique_name("update-net-no-proxy")
+        await SandboxInstance.create(
+            {"name": name, "image": default_image, "labels": default_labels, "ttl": "5m"}
+        )
+        try:
+            with pytest.raises(SandboxAPIError) as caught:
+                await SandboxInstance.update_network(
+                    name, SandboxUpdateNetwork(network={"allowedDomains": ["httpbin.org"]})
+                )
+            assert caught.value.status == 400
+            assert caught.value.code == "NETWORK_PROXY_NOT_ENABLED"
+            assert caught.value.retryable is False
+        finally:
+            await SandboxInstance.delete(name)
+
     async def test_updates_sandbox_network_with_allowed_domains(self):
         """Test updating sandbox network with allowed domains using httpbin."""
         name = unique_name("update-net-allow")
@@ -24,7 +40,10 @@ class TestSandboxUpdateNetwork:
             {
                 "name": name,
                 "image": default_image,
+                # A filter at creation starts the proxy that later updates configure.
+                "network": {"allowedDomains": ["example.com"]},
                 "labels": default_labels,
+                "ttl": "5m",
             }
         )
 
@@ -45,7 +64,9 @@ class TestSandboxUpdateNetwork:
             {
                 "name": name,
                 "image": default_image,
+                "network": {"forbiddenDomains": ["example.com"]},
                 "labels": default_labels,
+                "ttl": "5m",
             }
         )
 
@@ -70,7 +91,9 @@ class TestSandboxUpdateNetwork:
             {
                 "name": name,
                 "image": default_image,
+                "network": {"allowedDomains": ["example.com"]},
                 "labels": default_labels,
+                "ttl": "5m",
             }
         )
 
