@@ -1,7 +1,12 @@
+from __future__ import annotations
+
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, TypeVar
 
 from attrs import define as _attrs_define
 from attrs import field as _attrs_field
+
+from ..types import UNSET, Unset
 
 if TYPE_CHECKING:
     from ..models.file import File
@@ -15,16 +20,20 @@ T = TypeVar("T", bound="Directory")
 class Directory:
     """
     Attributes:
-        files (list['File']):
+        files (list[File]):
         name (str):
         path (str):
-        subdirectories (list['Subdirectory']): @name Subdirectories
+        subdirectories (list[Subdirectory]): @name Subdirectories
+        recursive (bool | Unset): Recursive is true when files and subdirectories hold every level below
+            path (tree read with recursive=true). Older APIs ignore that parameter
+            and omit this field, so clients can tell a one-level listing apart.
     """
 
-    files: list["File"]
+    files: list[File]
     name: str
     path: str
-    subdirectories: list["Subdirectory"]
+    subdirectories: list[Subdirectory]
+    recursive: bool | Unset = UNSET
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -48,6 +57,8 @@ class Directory:
                 subdirectories_item = subdirectories_item_data.to_dict()
             subdirectories.append(subdirectories_item)
 
+        recursive = self.recursive
+
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
         field_dict.update(
@@ -58,17 +69,19 @@ class Directory:
                 "subdirectories": subdirectories,
             }
         )
+        if recursive is not UNSET:
+            field_dict["recursive"] = recursive
 
         return field_dict
 
     @classmethod
-    def from_dict(cls: type[T], src_dict: dict[str, Any]) -> T | None:
-        from ..models.file import File
-        from ..models.subdirectory import Subdirectory
+    def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T | None:
+        from ..models.file import File  # noqa: PLC0415
+        from ..models.subdirectory import Subdirectory  # noqa: PLC0415
 
         if not src_dict:
             return None
-        d = src_dict.copy()
+        d = dict(src_dict)
         files = []
         _files = d.pop("files")
         for files_item_data in _files:
@@ -87,11 +100,14 @@ class Directory:
 
             subdirectories.append(subdirectories_item)
 
+        recursive = d.pop("recursive", UNSET)
+
         directory = cls(
             files=files,
             name=name,
             path=path,
             subdirectories=subdirectories,
+            recursive=recursive,
         )
 
         directory.additional_properties = d

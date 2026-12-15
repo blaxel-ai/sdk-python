@@ -13,7 +13,7 @@ import zipfile
 from dataclasses import dataclass, field
 from http import HTTPStatus
 from pathlib import Path
-from typing import Callable, List
+from typing import Any, Callable, List
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
@@ -39,6 +39,7 @@ from ..client.pagination import (
     normalize_cursor,
 )
 from ..client.types import Response
+from ..common.backoff import poll_delay_seconds
 
 SANDBOX_API_IMAGE = "ghcr.io/blaxel-ai/sandbox"
 SANDBOX_API_PATH = "/usr/local/bin/sandbox-api"
@@ -57,6 +58,11 @@ BUILD_UPLOAD_LABELS = (
 MAX_BUILD_UPLOAD_LABEL_VALUE = 64
 # The builder ignores a region that is not a resource name, so reject it here.
 BUILD_REGION_PATTERN = re.compile(r"[a-z0-9][a-z0-9-]{0,62}")
+# Where `bl deploy` puts registry credentials in the build context. The builder
+# pulls FROM images with them. The sandbox builder leaves the file out of the
+# image. On a workspace still on the older builder, until builds that carry the
+# file are routed to the sandbox builder, a COPY of the whole context copies it.
+BUILD_DOCKER_CONFIG_PATH = Path(".docker") / "config.json"
 
 
 def _build_size_label(
@@ -140,6 +146,34 @@ def _check_upload_response(response: Response[Sandbox], upload_url: str | None) 
     if not upload_url:
         raise RuntimeError("No upload URL returned from API")
     return upload_url
+
+
+def _build_docker_config(docker_config: str | dict[str, Any] | None) -> bytes | None:
+    """Registry credentials for the build as Docker config.json bytes.
+
+    Errors never include the value: it holds credentials.
+    """
+    if docker_config is None:
+        return None
+    if isinstance(docker_config, str):
+        try:
+            docker_config = json.loads(docker_config)
+        except json.JSONDecodeError:
+            raise ValueError("docker_config must be Docker config.json text") from None
+    if not isinstance(docker_config, dict) or not isinstance(docker_config.get("auths"), dict):
+        raise ValueError(
+            'docker_config must be a Docker config.json object: {"auths": {"<registry>": '
+            '{"auth": "<base64 user:password>"}}}'
+        )
+    return json.dumps(docker_config).encode()
+
+
+def _write_build_docker_config(build_dir: Path, docker_config: bytes | None) -> None:
+    if docker_config is None:
+        return
+    path = build_dir / BUILD_DOCKER_CONFIG_PATH
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(docker_config)
 
 
 def _unsigned_build_settings_error(missing: list[str]) -> RuntimeError:
@@ -1316,7 +1350,9 @@ class ImageInstance:
         Args:
             name: Sandbox name
             timeout: Maximum time to wait in seconds (default 15 minutes)
-            poll_interval: Time between status checks in seconds
+            poll_interval: Delay between status checks in seconds until the build
+                is seen running; later checks back off to at most 30 seconds
+                plus a random jitter of up to one interval, never below this
             on_status_change: Optional callback for status changes
 
         Returns:
@@ -1331,7 +1367,8 @@ class ImageInstance:
         terminal_states = {"DEPLOYED", "FAILED", "TERMINATED"}
         build_started = False
 
-        while time.time() - start_time < timeout:
+        attempt = 0
+        while True:
             status = self._get_sandbox_status_sync(name)
 
             if status and status != last_status:
@@ -1353,7 +1390,12 @@ class ImageInstance:
                 if status == "DEPLOYED" and build_started:
                     return status
 
-            time.sleep(poll_interval)
+            remaining = timeout - (time.time() - start_time)
+            if remaining <= 0:
+                break
+            if build_started:
+                attempt += 1
+            time.sleep(min(poll_delay_seconds(attempt, poll_interval), remaining))
 
         raise TimeoutError(f"Deployment timed out after {timeout} seconds")
 
@@ -1370,7 +1412,9 @@ class ImageInstance:
         Args:
             name: Sandbox name
             timeout: Maximum time to wait in seconds (default 15 minutes)
-            poll_interval: Time between status checks in seconds
+            poll_interval: Delay between status checks in seconds until the build
+                is seen running; later checks back off to at most 30 seconds
+                plus a random jitter of up to one interval, never below this
             on_status_change: Optional callback for status changes
 
         Returns:
@@ -1385,7 +1429,8 @@ class ImageInstance:
         terminal_states = {"DEPLOYED", "FAILED", "TERMINATED"}
         build_started = False
 
-        while time.time() - start_time < timeout:
+        attempt = 0
+        while True:
             status = await self._get_sandbox_status(name)
 
             if status and status != last_status:
@@ -1407,7 +1452,12 @@ class ImageInstance:
                 if status == "DEPLOYED" and build_started:
                     return status
 
-            await asyncio.sleep(poll_interval)
+            remaining = timeout - (time.time() - start_time)
+            if remaining <= 0:
+                break
+            if build_started:
+                attempt += 1
+            await asyncio.sleep(min(poll_delay_seconds(attempt, poll_interval), remaining))
 
         raise TimeoutError(f"Deployment timed out after {timeout} seconds")
 
@@ -1423,6 +1473,7 @@ class ImageInstance:
         build_memory_mb: int | None = None,
         build_volume_mb: int | None = None,
         build_region: str | None = None,
+        docker_config: str | dict[str, Any] | None = None,
     ) -> Sandbox:
         """
         Build and deploy the image as a sandbox.
@@ -1439,6 +1490,9 @@ class ImageInstance:
             name: Name for the sandbox
             memory: Memory in MB (default 4096)
             timeout: Maximum time to wait for deployment in seconds (default 15 minutes)
+                The build status is read every few seconds at first, then less
+                often as the build runs (at most every 30 seconds plus a random
+                jitter of up to one poll interval).
             on_status_change: Optional callback called when status changes
             sandbox_version: Version of sandbox-api to use (default "latest")
             build_memory: Memory of the environment the image is built in, in MB
@@ -1449,6 +1503,15 @@ class ImageInstance:
             build_volume_mb: Deprecated; use build_volume.
             build_region: Region the image is built in, such as "us-was-1". Same as
                 [build].region in blaxel.toml; defaults to the platform's build region.
+            docker_config: Registry credentials the build pulls FROM images with, in
+                Docker config.json format (``{"auths": {"ghcr.io": {"auth": "<base64
+                user:token>"}}}``), as a dict or JSON text. Same as ``bl deploy
+                --registry-cred``; use it for private images or to avoid Docker Hub
+                pull rate limits. The sandbox builder keeps the credentials out of
+                the image. Builds that carry them are being moved onto it; until
+                that reaches a workspace still on the older builder, a Dockerfile
+                step there that copies the whole build context also copies
+                ``.docker/config.json``.
 
         Returns:
             The deployed Sandbox object
@@ -1460,6 +1523,7 @@ class ImageInstance:
         build_labels = _build_labels(
             build_memory, build_volume, build_memory_mb, build_volume_mb, build_region
         )
+        build_docker_config = _build_docker_config(docker_config)
 
         # Prepare image for sandbox deployment (add sandbox-api and entrypoint)
         prepared_image = self._prepare_for_sandbox(sandbox_version)
@@ -1468,6 +1532,8 @@ class ImageInstance:
         build_dir = prepared_image.write_temp()
 
         try:
+            _write_build_docker_config(build_dir, build_docker_config)
+
             # Create zip
             zip_content = self._create_zip(build_dir)
 
@@ -1525,6 +1591,7 @@ class ImageInstance:
         build_memory_mb: int | None = None,
         build_volume_mb: int | None = None,
         build_region: str | None = None,
+        docker_config: str | dict[str, Any] | None = None,
     ) -> Sandbox:
         """
         Build and deploy the image as a sandbox (async).
@@ -1541,6 +1608,9 @@ class ImageInstance:
             name: Name for the sandbox
             memory: Memory in MB (default 4096)
             timeout: Maximum time to wait for deployment in seconds (default 15 minutes)
+                The build status is read every few seconds at first, then less
+                often as the build runs (at most every 30 seconds plus a random
+                jitter of up to one poll interval).
             on_status_change: Optional callback called when status changes
             sandbox_version: Version of sandbox-api to use (default "latest")
             build_memory: Memory of the environment the image is built in, in MB
@@ -1551,6 +1621,15 @@ class ImageInstance:
             build_volume_mb: Deprecated; use build_volume.
             build_region: Region the image is built in, such as "us-was-1". Same as
                 [build].region in blaxel.toml; defaults to the platform's build region.
+            docker_config: Registry credentials the build pulls FROM images with, in
+                Docker config.json format (``{"auths": {"ghcr.io": {"auth": "<base64
+                user:token>"}}}``), as a dict or JSON text. Same as ``bl deploy
+                --registry-cred``; use it for private images or to avoid Docker Hub
+                pull rate limits. The sandbox builder keeps the credentials out of
+                the image. Builds that carry them are being moved onto it; until
+                that reaches a workspace still on the older builder, a Dockerfile
+                step there that copies the whole build context also copies
+                ``.docker/config.json``.
 
         Returns:
             The deployed Sandbox object
@@ -1562,6 +1641,7 @@ class ImageInstance:
         build_labels = _build_labels(
             build_memory, build_volume, build_memory_mb, build_volume_mb, build_region
         )
+        build_docker_config = _build_docker_config(docker_config)
 
         # Prepare image for sandbox deployment (add sandbox-api and entrypoint)
         prepared_image = self._prepare_for_sandbox(sandbox_version)
@@ -1570,6 +1650,8 @@ class ImageInstance:
         build_dir = prepared_image.write_temp()
 
         try:
+            _write_build_docker_config(build_dir, build_docker_config)
+
             # Create zip (sync, as it's file I/O)
             zip_content = self._create_zip(build_dir)
 
