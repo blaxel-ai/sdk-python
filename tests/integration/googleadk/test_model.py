@@ -14,10 +14,9 @@ from google.adk.models import LlmRequest  # noqa: E402
 from google.genai import types  # noqa: E402
 
 from blaxel.googleadk import bl_model  # noqa: E402
+from tests.integration.model_config import MODEL_NAME  # noqa: E402
 
-TEST_MODELS = [
-    "sandbox-openai",
-]
+TEST_MODELS = [MODEL_NAME]
 
 BLOCKED_PROVIDER_LOG_PATTERNS = {
     "x_blaxel_authorization": re.compile(r"x-blaxel-authorization", re.IGNORECASE),

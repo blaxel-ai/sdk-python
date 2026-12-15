@@ -10,10 +10,9 @@ pytest.importorskip(
 from pydantic_ai import Agent  # noqa: E402
 
 from blaxel.pydantic import bl_model  # noqa: E402
+from tests.integration.model_config import MODEL_NAME  # noqa: E402
 
-TEST_MODELS = [
-    "sandbox-openai",
-]
+TEST_MODELS = [MODEL_NAME]
 
 
 @pytest.mark.asyncio(loop_scope="class")
