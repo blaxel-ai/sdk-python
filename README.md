@@ -517,15 +517,15 @@ from blaxel.core.client.models import GetWorkspaceFeaturesResponse200
 features = await get_workspace_features(client=client)
 if not isinstance(features, GetWorkspaceFeaturesResponse200):
     raise RuntimeError(f"could not read the workspace features: {features}")
-if (features.to_dict().get("features") or {}).get("fork"):
-    await sandbox.snapshots.create()
+fork_enabled = bool((features.to_dict().get("features") or {}).get("fork"))
 
-try:
-    await sandbox.snapshots.create()
-except BlaxelError as err:
-    if not is_feature_not_enabled_error(err, "fork"):
-        raise
-    # continue without snapshots, or ask support to enable them
+if fork_enabled:
+    try:
+        await sandbox.snapshots.create()
+    except BlaxelError as err:
+        if not is_feature_not_enabled_error(err, "fork"):
+            raise
+        # the feature was turned off since the check: continue without snapshots
 ```
 
 `BlaxelErrorCode` is a `Literal` listing the same known backend codes as the TypeScript SDK. A newer backend can send a code this SDK does not list yet, so keep a fallback branch. The body shapes are exported as `BlaxelApiErrorBody`, `BlaxelActionErrorBody`, `BlaxelPlatformErrorBody`, and `BlaxelSandboxApiErrorBody` (`TypedDict` types). Network failures, cancellation, client-side validation, and missing credentials keep their original exception types.
