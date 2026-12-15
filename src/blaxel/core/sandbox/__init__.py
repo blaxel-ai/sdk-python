@@ -1,3 +1,13 @@
+from ..errors import (
+    BlaxelActionErrorBody,
+    BlaxelApiErrorBody,
+    BlaxelError,
+    BlaxelErrorCode,
+    BlaxelErrorCodeValue,
+    BlaxelPlatformErrorBody,
+    BlaxelSandboxApiErrorBody,
+    is_blaxel_error,
+)
 from .client.models import (
     ApplyEditRequest,
     ApplyEditResponse,
@@ -9,9 +19,12 @@ from .client.models import (
     RerankingResponse,
 )
 from .default import (
+    MAX_CREATION_TIMEOUT_SECONDS,
     CodeInterpreter,
+    EnvUpdate,
     SandboxAPIError,
     SandboxCodegen,
+    SandboxCreationTimeoutError,
     SandboxDrive,
     SandboxFileSystem,
     SandboxInstance,
@@ -20,7 +33,10 @@ from .default import (
     SandboxSchedules,
     SandboxSnapshots,
     SandboxSystem,
+    is_creation_timeout_error,
 )
+from .drive_setup import SandboxDriveSetupError
+from .names import SANDBOX_NAME_MAX_LENGTH, is_valid_sandbox_name, sanitize_sandbox_name
 from .sync import (
     SyncCodeInterpreter,
     SyncSandboxCodegen,
@@ -39,9 +55,12 @@ from .types import (
     CopyResponse,
     ProcessRequestWithLog,
     ProcessResponseWithLog,
+    ResponseError,
     SandboxConfiguration,
     SandboxCreateConfiguration,
+    SandboxDriveMountConfiguration,
     SandboxFilesystemFile,
+    SandboxPreviewCreateConfiguration,
     SandboxUpdateNetwork,
     SessionCreateOptions,
     SessionWithToken,
@@ -52,12 +71,30 @@ from .types import (
 )
 
 __all__ = [
+    "BlaxelError",
+    "BlaxelErrorCode",
+    "BlaxelErrorCodeValue",
+    "BlaxelApiErrorBody",
+    "BlaxelActionErrorBody",
+    "BlaxelPlatformErrorBody",
+    "BlaxelSandboxApiErrorBody",
+    "is_blaxel_error",
+    "ResponseError",
     "SandboxInstance",
     "SandboxAPIError",
+    "EnvUpdate",
+    "SandboxCreationTimeoutError",
+    "is_creation_timeout_error",
+    "MAX_CREATION_TIMEOUT_SECONDS",
+    "SANDBOX_NAME_MAX_LENGTH",
+    "is_valid_sandbox_name",
+    "sanitize_sandbox_name",
     "SessionCreateOptions",
     "SessionWithToken",
     "SandboxConfiguration",
     "SandboxCreateConfiguration",
+    "SandboxDriveMountConfiguration",
+    "SandboxDriveSetupError",
     "VolumeBinding",
     "WatchEvent",
     "WatchHandle",
@@ -69,6 +106,7 @@ __all__ = [
     "SandboxUpdateNetwork",
     "Sandbox",
     "SandboxFileSystem",
+    "SandboxPreviewCreateConfiguration",
     "SandboxPreviews",
     "SandboxSchedules",
     "SandboxProcess",

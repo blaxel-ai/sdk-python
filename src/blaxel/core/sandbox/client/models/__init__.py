@@ -10,6 +10,8 @@ from .archive_quiesce_state import ArchiveQuiesceState
 from .archive_restore_state import ArchiveRestoreState
 from .content_search_match import ContentSearchMatch
 from .content_search_response import ContentSearchResponse
+from .copy_request import CopyRequest
+from .copy_response import CopyResponse
 from .delete_network_process_pid_monitor_response_200 import (
     DeleteNetworkProcessPidMonitorResponse200,
 )
@@ -47,6 +49,9 @@ from .multipart_upload import MultipartUpload
 from .multipart_upload_part_response import MultipartUploadPartResponse
 from .port_monitor_request import PortMonitorRequest
 from .post_network_process_pid_monitor_response_200 import PostNetworkProcessPidMonitorResponse200
+from .process_exited_event import ProcessExitedEvent
+from .process_exited_event_status import ProcessExitedEventStatus
+from .process_exited_event_type import ProcessExitedEventType
 from .process_logs import ProcessLogs
 from .process_request import ProcessRequest
 from .process_request_env import ProcessRequestEnv
@@ -54,6 +59,7 @@ from .process_response import ProcessResponse
 from .process_response_status import ProcessResponseStatus
 from .process_upgrade_state import ProcessUpgradeState
 from .put_filesystem_multipart_upload_id_part_body import PutFilesystemMultipartUploadIdPartBody
+from .put_filesystem_path_files_body import PutFilesystemPathFilesBody
 from .quiesce_status import QuiesceStatus
 from .ranked_file import RankedFile
 from .reranking_response import RerankingResponse
@@ -77,6 +83,8 @@ __all__ = (
     "ArchiveRestoreState",
     "ContentSearchMatch",
     "ContentSearchResponse",
+    "CopyRequest",
+    "CopyResponse",
     "DeleteNetworkProcessPidMonitorResponse200",
     "Directory",
     "DriveListResponse",
@@ -112,6 +120,9 @@ __all__ = (
     "MultipartUploadPartResponse",
     "PortMonitorRequest",
     "PostNetworkProcessPidMonitorResponse200",
+    "ProcessExitedEvent",
+    "ProcessExitedEventStatus",
+    "ProcessExitedEventType",
     "ProcessLogs",
     "ProcessRequest",
     "ProcessRequestEnv",
@@ -119,6 +130,7 @@ __all__ = (
     "ProcessResponseStatus",
     "ProcessUpgradeState",
     "PutFilesystemMultipartUploadIdPartBody",
+    "PutFilesystemPathFilesBody",
     "QuiesceStatus",
     "RankedFile",
     "RerankingResponse",

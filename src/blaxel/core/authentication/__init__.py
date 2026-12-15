@@ -6,6 +6,7 @@ import yaml
 
 from .apikey import ApiKey
 from .clientcredentials import ClientCredentials
+from .config_store import default_config_path
 from .devicemode import DeviceMode
 from .types import BlaxelAuth, CredentialsError, CredentialsType, MissingCredentials
 
@@ -124,7 +125,10 @@ def auth(env: str, base_url: str) -> BlaxelAuth:
 
     if credentials.device_code:
         logger.debug("Using device code for authentication")
-        return DeviceMode(credentials, credentials.workspace, base_url)
+        # Device-mode credentials only come from the shared config file.
+        return DeviceMode(
+            credentials, credentials.workspace, base_url, config_path=default_config_path()
+        )
 
     return BlaxelAuth(credentials, credentials.workspace, base_url)
 
