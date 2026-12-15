@@ -7,10 +7,9 @@ pytest.importorskip("crewai", reason="crewai not installed (install with: blaxel
 
 
 from blaxel.crewai import bl_model  # noqa: E402
+from tests.integration.model_config import MODEL_NAME  # noqa: E402
 
-TEST_MODELS = [
-    "sandbox-openai",
-]
+TEST_MODELS = [MODEL_NAME]
 
 
 def _is_live_model_gateway_error(exc: Exception) -> bool:

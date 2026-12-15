@@ -1,7 +1,7 @@
 import json
 import math
 from datetime import datetime
-from typing import Any, Awaitable, Callable, Dict, List, TypeVar, Union
+from typing import AbstractSet, Any, Awaitable, Callable, Dict, List, NoReturn, TypeVar, Union
 
 import httpx
 from attrs import define as _attrs_define
@@ -19,6 +19,8 @@ from ..client.models import (
 from ..client.types import UNSET
 from ..drive import DriveCreateConfiguration
 from ..errors import BlaxelError
+from .client import errors as client_errors
+from .client.models.error_response import ErrorResponse
 from .client.models.process_request import ProcessRequest
 from .client.models.process_response import ProcessResponse
 from .client.types import Response as ApiResponse
@@ -431,6 +433,23 @@ class SandboxCreateConfiguration:
             volume_attachment.size_mb = size_mb
 
         return volume_attachment
+
+
+def raise_error_response(
+    error: ErrorResponse, message: str, plain_statuses: AbstractSet[int]
+) -> NoReturn:
+    """Raise a modeled sandbox API error from a wrapper.
+
+    Statuses in ``plain_statuses`` keep their historical
+    ``Exception("<message>: <error>")``. Any other status was undocumented
+    before, so the generated client raised its typed error; keep raising that.
+    """
+    response = error._response
+    if response is not None and response.status_code not in plain_statuses:
+        raise client_errors.from_response(
+            response.status_code, response.content, response.headers, response=response
+        )
+    raise Exception(f"{message}: {error.error}")
 
 
 @_attrs_define

@@ -18,7 +18,8 @@ T = TypeVar("T", bound="SandboxError")
 
 @_attrs_define
 class SandboxError:
-    """Error response returned by the CreateSandbox endpoint with extended details about the failure
+    """Error response returned by the CreateSandbox and ForkSandbox endpoints with extended details about the
+    failure
 
     Attributes:
         code (str): Error code identifying the kind of error (e.g., INVALID_IMAGE, QUOTA_EXCEEDED) Example:
