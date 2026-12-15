@@ -260,6 +260,30 @@ def test_multiple_generated_list_models_share_iteration_fix():
     assert len(sandbox_list) == len(volume_list) == len(execution_list) == 1
 
 
+def test_every_paginated_list_model_is_iterable():
+    """Every generated model that parses a paginated listing (``data`` + ``meta``)
+    gets the list protocol, including ``ListImagesResponse200``."""
+    import importlib
+    import pkgutil
+
+    models_pkg = importlib.import_module("blaxel.core.client.models")
+
+    paginated = []
+    for module_info in pkgutil.iter_modules(models_pkg.__path__):
+        module = importlib.import_module(f"{models_pkg.__name__}.{module_info.name}")
+        if getattr(module, "split_list_response", None) is None:
+            continue
+        for value in vars(module).values():
+            if isinstance(value, type) and value.__module__ == module.__name__:
+                paginated.append(value)
+
+    assert paginated, "no paginated list model found"
+    for model_cls in paginated:
+        page = model_cls.from_dict({"data": [], "meta": {"hasMore": False}})
+        assert list(page) == [], model_cls.__name__
+        assert len(page) == 0, model_cls.__name__
+
+
 def test_job_execution_list_supports_explicit_next_page(monkeypatch):
     first_execution = JobExecution(
         metadata=JobExecutionMetadata(id="execution-a"),
