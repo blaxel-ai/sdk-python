@@ -30,7 +30,7 @@ def _parse_response(
     if response.status_code == 200:
         response_200 = []
         _response_200 = response.json()
-        for componentsschemas_sandbox_snapshots_item_data in _response_200:
+        for componentsschemas_sandbox_snapshots_item_data in _response_200 or []:
             componentsschemas_sandbox_snapshots_item = SandboxSnapshot.from_dict(
                 componentsschemas_sandbox_snapshots_item_data
             )
@@ -40,7 +40,7 @@ def _parse_response(
         return response_200
 
     if response.status_code == 404:
-        response_404 = Error.from_dict(response.json())
+        response_404 = errors.parse_error(response, Error.from_dict)
 
         errors.retain_response(response_404, response)
         return response_404

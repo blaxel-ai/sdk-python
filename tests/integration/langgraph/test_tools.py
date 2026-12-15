@@ -11,6 +11,7 @@ from langgraph.prebuilt import create_react_agent  # noqa: E402
 from blaxel.core.sandbox import SandboxInstance  # noqa: E402
 from blaxel.langgraph import bl_model, bl_tools  # noqa: E402
 from tests.helpers import default_image, default_labels, unique_name  # noqa: E402
+from tests.integration.model_config import MODEL_NAME  # noqa: E402
 
 
 @pytest.mark.asyncio(loop_scope="class")
@@ -43,7 +44,7 @@ class TestBlTools:
 
     async def test_agent_can_use_tools(self, model_http_client):
         """Test that an agent can use sandbox tools to list files."""
-        model = await bl_model("sandbox-openai", http_async_client=model_http_client)
+        model = await bl_model(MODEL_NAME, http_async_client=model_http_client)
         tools = await bl_tools([f"sandbox/{self.sandbox_name}"])
 
         agent = create_react_agent(model, tools)

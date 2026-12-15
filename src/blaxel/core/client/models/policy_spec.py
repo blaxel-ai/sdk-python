@@ -144,9 +144,19 @@ class PolicySpec:
         resource_types = []
         _resource_types = d.pop("resourceTypes", d.pop("resource_types", UNSET))
         for componentsschemas_policy_resource_types_item_data in _resource_types or []:
-            componentsschemas_policy_resource_types_item = PolicyResourceType(
+            _componentsschemas_policy_resource_types_item = (
                 componentsschemas_policy_resource_types_item_data
             )
+            componentsschemas_policy_resource_types_item: PolicyResourceType | Unset
+            if (
+                isinstance(_componentsschemas_policy_resource_types_item, Unset)
+                or _componentsschemas_policy_resource_types_item == ""
+            ):
+                componentsschemas_policy_resource_types_item = UNSET
+            else:
+                componentsschemas_policy_resource_types_item = PolicyResourceType(
+                    _componentsschemas_policy_resource_types_item
+                )
 
             resource_types.append(componentsschemas_policy_resource_types_item)
 

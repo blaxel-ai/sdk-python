@@ -35,7 +35,7 @@ def _parse_response(
     if response.status_code == 200:
         response_200 = []
         _response_200 = response.json()
-        for response_200_item_data in _response_200:
+        for response_200_item_data in _response_200 or []:
             response_200_item = IntegrationConnection.from_dict(response_200_item_data)
 
             response_200.append(response_200_item)
@@ -43,19 +43,19 @@ def _parse_response(
         return response_200
 
     if response.status_code == 401:
-        response_401 = Error.from_dict(response.json())
+        response_401 = errors.parse_error(response, Error.from_dict)
 
         errors.retain_response(response_401, response)
         return response_401
 
     if response.status_code == 403:
-        response_403 = Error.from_dict(response.json())
+        response_403 = errors.parse_error(response, Error.from_dict)
 
         errors.retain_response(response_403, response)
         return response_403
 
     if response.status_code == 500:
-        response_500 = Error.from_dict(response.json())
+        response_500 = errors.parse_error(response, Error.from_dict)
 
         errors.retain_response(response_500, response)
         return response_500
