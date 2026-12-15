@@ -3,7 +3,7 @@ from ..client.api.system.get_health import sync as get_health
 from ..client.api.system.post_upgrade import sync as post_upgrade
 from ..client.client import Client
 from ..client.models import ErrorResponse, HealthResponse, SuccessResponse, UpgradeRequest
-from ..types import SandboxConfiguration
+from ..types import SandboxConfiguration, raise_error_response
 from .action import SyncSandboxAction
 
 
@@ -45,7 +45,7 @@ class SyncSandboxSystem(SyncSandboxAction):
             if response is None:
                 raise Exception("Failed to upgrade sandbox")
             if isinstance(response, ErrorResponse):
-                raise Exception(f"Upgrade failed: {response.error}")
+                raise_error_response(response, "Upgrade failed", {500})
             return response
 
     def health(self) -> HealthResponse:

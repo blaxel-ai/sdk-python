@@ -32,6 +32,7 @@ from .create_job_execution_request import CreateJobExecutionRequest
 from .create_job_execution_request_env import CreateJobExecutionRequestEnv
 from .create_job_execution_request_tasks_item import CreateJobExecutionRequestTasksItem
 from .create_workspace_service_account_body import CreateWorkspaceServiceAccountBody
+from .create_workspace_service_account_body_role import CreateWorkspaceServiceAccountBodyRole
 from .create_workspace_service_account_response_200 import CreateWorkspaceServiceAccountResponse200
 from .custom_domain import CustomDomain
 from .custom_domain_metadata import CustomDomainMetadata
@@ -43,6 +44,7 @@ from .custom_domain_spec_subject_alternative_names_item import (
     CustomDomainSpecSubjectAlternativeNamesItem,
 )
 from .custom_domain_spec_txt_records import CustomDomainSpecTxtRecords
+from .custom_domain_spec_validation_method import CustomDomainSpecValidationMethod
 from .delete_drive_response_200 import DeleteDriveResponse200
 from .delete_sandbox_preview_token_response_200 import DeleteSandboxPreviewTokenResponse200
 from .delete_volume_template_version_response_200 import DeleteVolumeTemplateVersionResponse200
@@ -85,8 +87,8 @@ from .function_runtime import FunctionRuntime
 from .function_runtime_generation import FunctionRuntimeGeneration
 from .function_runtime_transport import FunctionRuntimeTransport
 from .function_spec import FunctionSpec
-from .get_drive_jwks_response_200 import GetDriveJWKSResponse200
-from .get_drive_jwks_response_200_keys_item import GetDriveJWKSResponse200KeysItem
+from .get_drive_jwks_response_200 import GetDriveJwksResponse200
+from .get_drive_jwks_response_200_keys_item import GetDriveJwksResponse200KeysItem
 from .get_workspace_features_response_200 import GetWorkspaceFeaturesResponse200
 from .get_workspace_features_response_200_features import GetWorkspaceFeaturesResponse200Features
 from .get_workspace_service_accounts_response_200_item import (
@@ -229,6 +231,7 @@ from .preview_token_metadata import PreviewTokenMetadata
 from .preview_token_spec import PreviewTokenSpec
 from .private_location import PrivateLocation
 from .proxy_config import ProxyConfig
+from .proxy_standby import ProxyStandby
 from .proxy_target import ProxyTarget
 from .proxy_target_body import ProxyTargetBody
 from .proxy_target_headers import ProxyTargetHeaders
@@ -279,6 +282,8 @@ from .sandbox_snapshot_spec import SandboxSnapshotSpec
 from .sandbox_snapshot_spec_generation import SandboxSnapshotSpecGeneration
 from .sandbox_spec import SandboxSpec
 from .sandbox_state import SandboxState
+from .secret import Secret
+from .secret_status import SecretStatus
 from .share_custom_domain_body import ShareCustomDomainBody
 from .share_image_body import ShareImageBody
 from .sso_domain import SSODomain
@@ -296,6 +301,7 @@ from .trigger_configuration import TriggerConfiguration
 from .trigger_configuration_task import TriggerConfigurationTask
 from .trigger_type import TriggerType
 from .update_workspace_service_account_body import UpdateWorkspaceServiceAccountBody
+from .update_workspace_service_account_body_role import UpdateWorkspaceServiceAccountBodyRole
 from .update_workspace_service_account_response_200 import UpdateWorkspaceServiceAccountResponse200
 from .update_workspace_user_role_body import UpdateWorkspaceUserRoleBody
 from .volume import Volume
@@ -357,6 +363,7 @@ __all__ = (
     "CreateJobExecutionRequestEnv",
     "CreateJobExecutionRequestTasksItem",
     "CreateWorkspaceServiceAccountBody",
+    "CreateWorkspaceServiceAccountBodyRole",
     "CreateWorkspaceServiceAccountResponse200",
     "CustomDomain",
     "CustomDomainMetadata",
@@ -366,6 +373,7 @@ __all__ = (
     "CustomDomainSpecStatus",
     "CustomDomainSpecSubjectAlternativeNamesItem",
     "CustomDomainSpecTxtRecords",
+    "CustomDomainSpecValidationMethod",
     "DeleteDriveResponse200",
     "DeleteSandboxPreviewTokenResponse200",
     "DeleteVolumeTemplateVersionResponse200",
@@ -408,8 +416,8 @@ __all__ = (
     "FunctionRuntimeGeneration",
     "FunctionRuntimeTransport",
     "FunctionSpec",
-    "GetDriveJWKSResponse200",
-    "GetDriveJWKSResponse200KeysItem",
+    "GetDriveJwksResponse200",
+    "GetDriveJwksResponse200KeysItem",
     "GetWorkspaceFeaturesResponse200",
     "GetWorkspaceFeaturesResponse200Features",
     "GetWorkspaceServiceAccountsResponse200Item",
@@ -548,6 +556,7 @@ __all__ = (
     "PreviewTokenSpec",
     "PrivateLocation",
     "ProxyConfig",
+    "ProxyStandby",
     "ProxyTarget",
     "ProxyTargetBody",
     "ProxyTargetHeaders",
@@ -598,6 +607,8 @@ __all__ = (
     "SandboxSnapshotSpecGeneration",
     "SandboxSpec",
     "SandboxState",
+    "Secret",
+    "SecretStatus",
     "ShareCustomDomainBody",
     "ShareImageBody",
     "SSODomain",
@@ -615,6 +626,7 @@ __all__ = (
     "TriggerConfigurationTask",
     "TriggerType",
     "UpdateWorkspaceServiceAccountBody",
+    "UpdateWorkspaceServiceAccountBodyRole",
     "UpdateWorkspaceServiceAccountResponse200",
     "UpdateWorkspaceUserRoleBody",
     "Volume",

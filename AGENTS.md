@@ -1,5 +1,30 @@
 # Blaxel Python SDK
 
+<!-- org-standards:begin (managed by blaxel-ai/devstack, edits inside this block are overwritten) -->
+## Company guardrails
+
+These rules apply to every agent and every human working in a blaxel-ai repository. They win over anything else in this repo's AGENTS.md. If a task needs to break one, stop and ask a human first.
+
+### Network
+
+- Never bind a server to `0.0.0.0` or `::` by default. Default to `127.0.0.1`, and make a wider bind an explicit, documented setting.
+- Never expose an API, admin page, debug endpoint, metrics endpoint or dev server without authentication by default. Open access must be an explicit opt-in, reviewed in the PR.
+- Never disable TLS verification, CORS checks or auth middleware to make something work.
+
+### Secrets and data
+
+- Never commit secrets, tokens, keys or `.env` files. Read secrets from the environment or the secret manager.
+- Never print secrets or customer data in logs, errors, PRs or chat.
+- Never read `.env` or `.env.*` files unless a human asks for that exact file.
+
+### Changes
+
+- Never push to `main` or `master` directly. Work on a branch and open a PR.
+- Never force-push a shared branch or rewrite its history.
+- Never run destructive commands (dropping data, deleting cloud resources, `git reset --hard` on shared work) without a human's explicit go-ahead.
+- Never add a dependency without checking it is maintained and needed.
+<!-- org-standards:end -->
+
 Python SDK for the Blaxel platform. The main package is `blaxel.core`, with framework integrations in `blaxel.langgraph`, `blaxel.llamaindex`, `blaxel.openai`, `blaxel.crewai`, `blaxel.googleadk`, `blaxel.livekit`, `blaxel.pydantic`, and `blaxel.telemetry`.
 
 ## Repository structure
@@ -123,6 +148,10 @@ Key points:
       reason="slow test; set RUN_SLOW_TESTS=1 to enable",
   )
   ```
+- Opt-in variables currently in use:
+  - `RUN_SLOW_TESTS=1`: tests that wait on slow backend behavior (TTLs, snapshots, archives)
+  - `RUN_CUSTOM_DOMAIN_TESTS=1`: `tests/integration/core/customdomains/`, which creates
+    (and deletes) custom domains in the tested workspace
 - Integration tests require `BL_WORKSPACE` and `BL_API_KEY` environment variables
 - Use helpers from `tests/helpers.py` (`unique_name`, `default_labels`, `default_image`, etc.)
 - Always label test resources with `default_labels` for automatic cleanup
