@@ -15,9 +15,8 @@ T = TypeVar("T", bound="UpgradeRequest")
 class UpgradeRequest:
     """
     Attributes:
-        base_url (str | Unset): Base URL for releases (useful for forks) Example: https://github.com/blaxel-
-            ai/sandbox/releases.
-        version (str | Unset): Version to upgrade to: "latest" (default), "develop", "main", or specific tag like
+        base_url (str | Unset): Deprecated: custom binary sources are not accepted
+        version (str | Unset): Version to upgrade to: "latest" (default), "develop", "main", or a release tag like
             "v1.0.0" Example: latest.
     """
 
