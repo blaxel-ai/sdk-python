@@ -15,7 +15,11 @@ import pytest
 from blaxel.core.client.models.model_runtime_generation import ModelRuntimeGeneration
 from blaxel.core.client.models.sandbox import Sandbox
 from blaxel.core.client.models.sandbox_state import SandboxState
+from blaxel.core.client.models.secret_status import SecretStatus
 from blaxel.core.client.models.status import Status
+from blaxel.core.sandbox.client.models.process_exited_event_status import (
+    ProcessExitedEventStatus,
+)
 
 SANDBOX_PAYLOAD = {
     "metadata": {"name": "fwd-compat"},
@@ -63,6 +67,16 @@ def test_sandbox_state_is_also_forward_compatible():
 
     assert isinstance(state, SandboxState)
     assert state.value == "SOME_FUTURE_STATE"
+
+
+@pytest.mark.parametrize("enum_cls", [SecretStatus, ProcessExitedEventStatus])
+def test_status_enums_added_since_are_also_forward_compatible(enum_cls):
+    # Enums the API gained after the template change get the same treatment
+    # once regenerated.
+    value = enum_cls("SOME_FUTURE_VALUE")
+
+    assert isinstance(value, enum_cls)
+    assert value.value == "SOME_FUTURE_VALUE"
 
 
 def test_config_enums_still_reject_unknown_values():
