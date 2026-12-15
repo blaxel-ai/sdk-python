@@ -17,6 +17,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 import httpx
+import requests
 
 from .settings import settings
 
@@ -68,12 +69,17 @@ _IGNORED_EXCEPTIONS = (
 # "Unhandled SDK exception" only produces environmental noise (SDK-PYTHON-13Z).
 # Client-side protocol faults (``LocalProtocolError``, ``UnsupportedProtocol``) are
 # deliberately excluded here so genuine SDK request-construction bugs are still
-# captured.
+# captured. The ``requests`` equivalents (``ConnectionError``, which covers proxy
+# and SSL failures, and ``Timeout``) come from the job runner and the
+# client-credentials token request, which use ``requests`` instead of httpx. Its
+# ``HTTPError`` (a server response) stays reportable.
 _NETWORK_ERROR_TYPES = (
     httpx.TimeoutException,
     httpx.NetworkError,
     httpx.RemoteProtocolError,
     httpx.ProxyError,
+    requests.exceptions.ConnectionError,
+    requests.exceptions.Timeout,
 )
 
 # Optional dependencies that may not be installed - import errors for these are expected

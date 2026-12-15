@@ -18,6 +18,7 @@ from typing import Any, cast
 
 import httpx
 import pytest
+import requests
 
 import blaxel
 import blaxel.core.common.sentry as sentry
@@ -484,6 +485,22 @@ class BrokenFinalizer:
         assert installed_sentry_hooks.captured == []
         assert installed_sentry_hooks.main_hook_calls == [(type(exc), exc, exc.__traceback__)]
 
+    def test_unhandled_requests_connection_error_is_filtered_and_chained(
+        self, installed_sentry_hooks
+    ):
+        """The job runner and the token request use requests, not httpx."""
+        exc = _raise_in_file(
+            _sdk_filename("core/jobs/__init__.py"),
+            "raise requests.exceptions.ConnectionError(\"Failed to resolve 'api.blaxel.ai'\")",
+            {"requests": requests},
+        )
+
+        sys.excepthook(type(exc), exc, exc.__traceback__)
+        _wait_for_background_capture()
+
+        assert installed_sentry_hooks.captured == []
+        assert installed_sentry_hooks.main_hook_calls == [(type(exc), exc, exc.__traceback__)]
+
     def test_unhandled_local_protocol_error_is_still_captured(self, installed_sentry_hooks):
         """A client-side protocol fault is a genuine SDK bug, unlike a transport drop."""
         exc = _raise_in_file(
@@ -732,6 +749,10 @@ class TestNetworkErrorFiltering:
             httpx.WriteError("broken pipe"),
             httpx.RemoteProtocolError("GOAWAY received"),
             httpx.ProxyError("proxy refused"),
+            requests.exceptions.ConnectionError("Failed to resolve 'api.blaxel.ai'"),
+            requests.exceptions.ConnectTimeout("timed out"),
+            requests.exceptions.ReadTimeout("timed out"),
+            requests.exceptions.ProxyError("proxy refused"),
         ],
     )
     def test_transport_failures_are_not_sdk_failures(self, error):
@@ -747,6 +768,7 @@ class TestNetworkErrorFiltering:
         [
             httpx.LocalProtocolError("malformed request built by the SDK"),
             httpx.UnsupportedProtocol("unsupported scheme built by the SDK"),
+            requests.exceptions.HTTPError("500 Server Error"),
         ],
     )
     def test_client_side_protocol_faults_are_still_sdk_failures(self, error):
