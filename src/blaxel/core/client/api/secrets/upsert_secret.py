@@ -21,11 +21,10 @@ def _get_kwargs(
     }
 
     if type(body) is dict:
-        _body = body
+        _kwargs["json"] = body
     else:
-        _body = body.to_dict()
+        _kwargs["json"] = body.to_dict()
 
-    _kwargs["json"] = _body
     headers["Content-Type"] = "application/json"
 
     _kwargs["headers"] = headers
@@ -37,6 +36,7 @@ def _parse_response(*, client: Client, response: httpx.Response) -> Secret | Non
         response_200 = Secret.from_dict(response.json())
 
         return response_200
+
     if client.raise_on_unexpected_status:
         raise errors.from_response(
             response.status_code, response.content, response.headers, response=response
@@ -67,7 +67,7 @@ def sync_detailed(
     Args:
         body (Secret): Workspace secret, referenced from proxy routing as {{SECRET:name}}. Values
             are write-only and can never be read back. Every upsert stores a new immutable version and
-            the latest one is resolved at runtime.
+            the latest one is resolved at runtime, only for requests to its destinations.
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -101,7 +101,7 @@ def sync(
     Args:
         body (Secret): Workspace secret, referenced from proxy routing as {{SECRET:name}}. Values
             are write-only and can never be read back. Every upsert stores a new immutable version and
-            the latest one is resolved at runtime.
+            the latest one is resolved at runtime, only for requests to its destinations.
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -130,7 +130,7 @@ async def asyncio_detailed(
     Args:
         body (Secret): Workspace secret, referenced from proxy routing as {{SECRET:name}}. Values
             are write-only and can never be read back. Every upsert stores a new immutable version and
-            the latest one is resolved at runtime.
+            the latest one is resolved at runtime, only for requests to its destinations.
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -162,7 +162,7 @@ async def asyncio(
     Args:
         body (Secret): Workspace secret, referenced from proxy routing as {{SECRET:name}}. Values
             are write-only and can never be read back. Every upsert stores a new immutable version and
-            the latest one is resolved at runtime.
+            the latest one is resolved at runtime, only for requests to its destinations.
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.

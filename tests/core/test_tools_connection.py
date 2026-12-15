@@ -18,6 +18,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 import pytest
 
 from blaxel.core.common.settings import settings
+from blaxel.core.mcp.compat import MCP_V2, FastMCPBase, tool_result_is_error
 from blaxel.core.tools import (
     BlTools,
     PersistentMcpClient,
@@ -228,20 +229,28 @@ async def test_bl_tools_initialize_surfaces_catchable_error(monkeypatch):
 # ---------------------------------------------------------------------------
 def _start_fastmcp_server():
     pytest.importorskip("uvicorn")
-    fastmcp_mod = pytest.importorskip("mcp.server.fastmcp")
 
     sock = socket.socket()
     sock.bind(("127.0.0.1", 0))
     port = sock.getsockname()[1]
     sock.close()
 
-    server = fastmcp_mod.FastMCP(name="test-mcp", host="127.0.0.1", port=port, log_level="ERROR")
+    server = FastMCPBase(name="test-mcp")
 
     @server.tool()
     def echo(text: str) -> str:
         return f"echo: {text}"
 
-    thread = threading.Thread(target=lambda: server.run(transport="streamable-http"), daemon=True)
+    if MCP_V2:
+        run_kwargs = {"host": "127.0.0.1", "port": port}
+    else:
+        server.settings.host = "127.0.0.1"
+        server.settings.port = port
+        server.settings.log_level = "ERROR"
+        run_kwargs = {}
+    thread = threading.Thread(
+        target=lambda: server.run(transport="streamable-http", **run_kwargs), daemon=True
+    )
     thread.start()
     for _ in range(100):
         try:
@@ -260,7 +269,7 @@ async def test_happy_path_initialize_list_and_call_and_reconnect():
         assert "echo" in [t.name for t in result.tools]
 
         call = await client.call_tool("echo", {"text": "hello"})
-        assert call.isError is False
+        assert tool_result_is_error(call) is False
         assert call.content[0].text == "echo: hello"
 
         # Inactivity timer closes the connection; the next call must reconnect.
