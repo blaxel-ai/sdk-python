@@ -42,6 +42,7 @@ from ...client.models.error import Error
 from ...client.models.sandbox_error import SandboxError
 from ...client.pagination import PaginatedList, make_paginated_list, normalize_cursor
 from ...client.types import UNSET, Unset
+from ...common.backoff import ARCHIVE_POLL_MAX_INTERVAL_SECONDS, poll_delay_seconds
 from ...common.settings import settings
 from ..default.sandbox import (
     ARCHIVE_ENTRY_MAX_WAIT_MS,
@@ -49,22 +50,23 @@ from ..default.sandbox import (
     ARCHIVE_MAX_WAIT_MS,
     ARCHIVE_WAIT_POLL_MS,
     ARCHIVING_STATUSES,
-    CREATE_AUTH_RETRIES,
     UNARCHIVE_ENTRY_STATUS,
     UNARCHIVING_STATUSES,
+    EnvUpdate,
     SandboxAPIError,
-    _create_auth_retry_delay,
     _create_body,
-    _create_error_message,
+    _create_deadline,
+    _create_error,
+    _create_retry_delay,
     _creation_client,
-    _error_status,
-    _is_transient_create_auth_failure,
+    _explain_create_error,
     _notify_region_unset,
     _raise_if_creation_timeout,
     _sandbox_name,
     _status_of,
     _unwrap_response,
     _validate_creation_timeout,
+    _with_envs,
 )
 from ..drift import RequestedSandbox, caller_stacklevel, drift_message, requested_from_model
 from ..drive_setup import _normalize_mount_drives, _requested_region, _SyncDriveSetup
@@ -145,8 +147,17 @@ class _SyncSandboxCallDescriptor:
         deadline = time.monotonic() + max_wait / 1000
         entry_deadline = time.monotonic() + min(ARCHIVE_ENTRY_MAX_WAIT_MS, max_wait) / 1000
         started = False
+        attempt = 0
         while True:
-            time.sleep(interval / 1000)
+            if started:
+                attempt += 1
+            remaining = max(deadline - time.monotonic(), 0.0)
+            time.sleep(
+                min(
+                    poll_delay_seconds(attempt, interval / 1000, ARCHIVE_POLL_MAX_INTERVAL_SECONDS),
+                    remaining,
+                )
+            )
             response = get_sandbox(sandbox_name, client=client)
             sandbox = _unwrap_response(response, f"read sandbox {sandbox_name}")
             status = _status_of(sandbox)
@@ -565,6 +576,13 @@ class SyncSandboxInstance:
                 HTTP 400 for an invalid name or lifecycle value, or HTTP 409 for
                 a name already in use. ``status_code`` and ``code`` carry the
                 details.
+            blaxel.core.client.errors.QuotaExceededError: HTTP 429
+                QUOTA_EXCEEDED. Not retryable until usage drops or the quota is
+                raised; it is not a RateLimitError.
+            blaxel.core.client.errors.RateLimitError: HTTP 429 rate limit
+                (WORKSPACE_RATE_LIMIT_EXCEEDED, REGION_RATE_LIMIT_EXCEEDED
+                or the older RATE_LIMIT_EXCEEDED). Check ``retryable`` and
+                ``retry_after_seconds`` before trying again.
             blaxel.core.client.errors.UnexpectedStatus: For a status the API
                 does not document for this call.
 
@@ -725,6 +743,7 @@ class SyncSandboxInstance:
             drives.start()
         try:
             body = _create_body(sandbox)
+            deadline = _create_deadline(timeout)
             attempts = 0
             while True:
                 attempts += 1
@@ -742,23 +761,21 @@ class SyncSandboxInstance:
                             )
                 except client_errors.UnexpectedStatus as e:
                     _raise_if_creation_timeout(e, _sandbox_name(sandbox), timeout)
-                    if attempts > CREATE_AUTH_RETRIES or not _is_transient_create_auth_failure(e):
+                    delay = _create_retry_delay(e, attempts, deadline)
+                    if delay is None:
+                        _explain_create_error(e, _sandbox_name(sandbox), attempts)
                         raise
                 else:
-                    if attempts > CREATE_AUTH_RETRIES or not _is_transient_create_auth_failure(
-                        response
-                    ):
+                    delay = _create_retry_delay(response, attempts, deadline)
+                    if delay is None:
                         break
                 logger.debug("Sandbox creation hit a transient authentication failure, retrying")
-                time.sleep(_create_auth_retry_delay(attempts))
+                time.sleep(delay)
 
             # Check if response is an error
             if isinstance(response, SandboxError):
                 _raise_if_creation_timeout(response, _sandbox_name(sandbox), timeout)
-                status_code = _error_status(response)
-                code = response.code if response.code else None
-                message = _create_error_message(response, _sandbox_name(sandbox), attempts)
-                raise SandboxAPIError(message, status_code=status_code, code=code, error=response)
+                raise _create_error(response, _sandbox_name(sandbox), attempts)
 
             if create_if_not_exist:
                 # The sandbox already holding the name comes back as is, whatever it was
@@ -975,6 +992,63 @@ class SyncSandboxInstance:
         )
 
         return cls(_unwrap_response(response, "update sandbox TTL"))
+
+    @classmethod
+    def update_envs(
+        cls, sandbox_name: str, envs: EnvUpdate, *, replace: bool = False
+    ) -> "SyncSandboxInstance":
+        """Set, change or remove environment variables of a sandbox without recreating it.
+
+        By default the given variables are merged into the current ones: a
+        variable with the same name takes the new value, other variables are
+        kept. The mapping form changes only the value, so an existing
+        variable keeps its ``secret`` flag, and a ``None`` value removes it. With
+        ``replace=True``, the given variables replace the whole list.
+
+        The sandbox is redeployed to apply the change: its status goes from
+        ``DEPLOYING`` back to ``DEPLOYED`` a few seconds after this call
+        returns, and processes started from then on read the new values. Files
+        and running processes of the sandbox are not kept across this
+        redeploy; keep data you need on a volume. Values are masked (``****``)
+        in API responses, including the returned instance; variables you do
+        not pass keep their real values.
+
+        Reads the sandbox, then writes it back with the change: two updates of
+        the same sandbox at the same time can overwrite each other.
+
+        Args:
+            sandbox_name: The name of the sandbox to update
+            envs: ``{"NAME": "value"}`` (``None`` removes ``NAME``), or a list of
+                ``Env`` / ``{"name", "value", "secret"}`` entries.
+            replace: Replace every variable instead of merging into them.
+
+        Returns:
+            A new SyncSandboxInstance with the updated variables
+
+        Raises:
+            SandboxAPIError: When the sandbox does not exist or the API rejects
+                the update.
+
+        Example:
+            ```python
+            # Set NODE_ENV, change PORT and remove DEBUG; other variables stay.
+            SyncSandboxInstance.update_envs(
+                "my-sandbox", {"NODE_ENV": "staging", "PORT": "3000", "DEBUG": None}
+            )
+
+            # Keep a value secret.
+            SyncSandboxInstance.update_envs(
+                "my-sandbox", [{"name": "API_KEY", "value": key, "secret": True}]
+            )
+            ```
+        """
+        sandbox_instance = cls.get(sandbox_name)
+        response = update_sandbox(
+            sandbox_name=sandbox_name,
+            client=client,
+            body=_with_envs(sandbox_instance.sandbox, envs, replace),
+        )
+        return cls(_unwrap_response(response, "update sandbox envs"))
 
     @classmethod
     def update_lifecycle(
@@ -1230,6 +1304,12 @@ SyncSandboxInstance.archive = _SyncSandboxCallDescriptor(
     saved processes start again from their configuration when the sandbox is
     unarchived. The export runs in the background: this waits until the sandbox
     is ARCHIVED, pass ``wait=False`` to return as soon as it is launched.
+
+    ``max_wait`` (ms, default 30 minutes) bounds the wait. ``interval`` (ms,
+    default 2 seconds) is the delay between status reads until the operation
+    starts; later reads back off to at most 10 seconds (or ``interval`` if
+    larger) plus a random jitter of up to one ``interval``, never below
+    ``interval``.
     """,
 )
 SyncSandboxInstance.unarchive = _SyncSandboxCallDescriptor(
@@ -1245,5 +1325,11 @@ SyncSandboxInstance.unarchive = _SyncSandboxCallDescriptor(
     filesystem is written back over its image. This waits until the restore is
     done and the saved processes are running again; pass ``wait=False`` to return
     while the sandbox is still UNARCHIVING.
+
+    ``max_wait`` (ms, default 30 minutes) bounds the wait. ``interval`` (ms,
+    default 2 seconds) is the delay between status reads until the operation
+    starts; later reads back off to at most 10 seconds (or ``interval`` if
+    larger) plus a random jitter of up to one ``interval``, never below
+    ``interval``.
     """,
 )

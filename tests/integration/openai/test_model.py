@@ -8,10 +8,9 @@ pytest.importorskip("agents", reason="openai-agents not installed (install with:
 from agents import Agent, Runner  # noqa: E402
 
 from blaxel.openai import bl_model  # noqa: E402
+from tests.integration.model_config import MODEL_NAME  # noqa: E402
 
-TEST_MODELS = [
-    "sandbox-openai",
-]
+TEST_MODELS = [MODEL_NAME]
 
 
 @pytest.mark.asyncio(loop_scope="class")
