@@ -6,13 +6,18 @@ nothing ran. Skipped where the generator (Python 3.11+, dev group) is not instal
 """
 
 import importlib
+import os
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
 
-pytest.importorskip("openapi_python_client")
+if os.environ.get("REQUIRE_CODEGEN_TEST"):
+    # CI sets this where the pinned generator is installed: fail instead of skipping.
+    import openapi_python_client  # noqa: F401
+else:
+    pytest.importorskip("openapi_python_client")
 
 REPO = Path(__file__).resolve().parents[2]
 

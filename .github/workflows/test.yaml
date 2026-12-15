@@ -69,6 +69,17 @@ jobs:
           source .venv/bin/activate
           make test
 
+      # The hostile-spec codegen test needs the generator, which the test group does
+      # not install. Run it with the same hash-locked generator the sync workflow uses.
+      - name: Run codegen safety test with the pinned generator
+        if: matrix.python-version == '3.12'
+        env:
+          REQUIRE_CODEGEN_TEST: "1"
+        run: |
+          source .venv/bin/activate
+          uv pip install --require-hashes -r .github/sdk-codegen-requirements.txt
+          python -m pytest tests/core/test_codegen_untrusted_spec.py -v -rs -p no:cacheprovider
+
   integration-test:
     name: Integration Tests (Core)
     runs-on: ubuntu-latest
