@@ -17,52 +17,58 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        uses: actions/checkout@v4.4.0
         with:
           ref: main
+          # The token is only needed to open the PR; keep it off disk while the
+          # generator runs on downloaded specs.
+          persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@38f3f104447c67c051c4a08e39b64a148898af3a # v4.2.0
+        uses: astral-sh/setup-uv@v4.2.0
+        with:
+          python-version: "3.12"
 
       - name: Install dependencies
         run: uv sync --group dev
 
-      - name: Regenerate sandbox SDK client
+      # Specs are pinned before generation: the sandbox spec is read at the exact
+      # commit main points to (immutable URL), and both files are fingerprinted with
+      # sha256. The commit and hashes go in the PR body so a reviewer can check the
+      # generated code against the exact inputs.
+      - name: Download pinned specs
+        id: specs
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          echo "Downloading sandbox definition from blaxel-ai/sandbox"
-          curl -sf -o ./definition.yml \
-            "https://raw.githubusercontent.com/blaxel-ai/sandbox/refs/heads/main/sandbox-api/docs/openapi.yml"
-
-          rm -rf src/blaxel/core/sandbox/client/api src/blaxel/core/sandbox/client/models
-          .venv/bin/openapi-python-client generate \
-            --path=definition.yml \
-            --output-path=./tmp-sdk-sandbox \
-            --overwrite \
-            --custom-template-path=./templates \
-            --config=./openapi-python-client.yml
-          cp -r ./tmp-sdk-sandbox/blaxel/* ./src/blaxel/core/sandbox/client
-          rm -rf ./tmp-sdk-sandbox definition.yml
-
-      - name: Regenerate controlplane SDK client
-        run: |
-          echo "Downloading controlplane definition from blaxel-ai/controlplane"
-          curl -sf -o ./definition.yml \
+          set -euo pipefail
+          sandbox_sha=$(gh api repos/blaxel-ai/sandbox/commits/main --jq .sha)
+          if ! [[ "$sandbox_sha" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "Unexpected sandbox commit: $sandbox_sha" >&2
+            exit 1
+          fi
+          curl -fsSL -o "$RUNNER_TEMP/sandbox.yml" \
+            "https://raw.githubusercontent.com/blaxel-ai/sandbox/${sandbox_sha}/sandbox-api/docs/openapi.yml"
+          curl -fsSL --proto '=https' -o "$RUNNER_TEMP/controlplane.yml" \
             "https://api.blaxel.ai/v0/openapi/controlplane.yml"
+          for spec in sandbox controlplane; do
+            if ! grep -qE '^openapi: *["'"'"']?3\.' "$RUNNER_TEMP/$spec.yml"; then
+              echo "$spec.yml is not an OpenAPI 3 document" >&2
+              exit 1
+            fi
+          done
+          {
+            echo "sandbox_sha=$sandbox_sha"
+            echo "sandbox_sha256=$(sha256sum "$RUNNER_TEMP/sandbox.yml" | cut -d' ' -f1)"
+            echo "controlplane_sha256=$(sha256sum "$RUNNER_TEMP/controlplane.yml" | cut -d' ' -f1)"
+          } >> "$GITHUB_OUTPUT"
 
-          rm -rf src/blaxel/core/client/api src/blaxel/core/client/models
-          .venv/bin/openapi-python-client generate \
-            --path=definition.yml \
-            --output-path=./tmp-sdk-python \
-            --overwrite \
-            --custom-template-path=./templates \
-            --config=./openapi-python-client.yml
-          cp -r ./tmp-sdk-python/blaxel/* ./src/blaxel/core/client
-          rm -rf ./tmp-sdk-python definition.yml
-
-      - name: Format and lint
+      # Same generation steps as a local `make sdk`, from the pinned files.
+      - name: Regenerate SDK clients
         run: |
-          uv run ruff format
-          uv run ruff check --fix
+          make sdk \
+            SANDBOX_DEFINITION="$RUNNER_TEMP/sandbox.yml" \
+            CONTROLPLANE_DEFINITION="$RUNNER_TEMP/controlplane.yml"
 
       - name: Check for changes
         id: diff
@@ -78,16 +84,18 @@ jobs:
 
       - name: Create pull request
         if: steps.diff.outputs.changed == 'true'
-        uses: peter-evans/create-pull-request@84ae59a2cdc2258d6fa0732dd66352dddae2a412 # v7.0.9
+        uses: peter-evans/create-pull-request@v7.0.9
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           branch: automated/update-sdk-definitions
           commit-message: "chore: update SDK definitions from upstream OpenAPI specs"
           title: "chore: update SDK definitions from upstream OpenAPI specs"
           body: |
-            Automated PR to sync the generated SDK clients with the latest OpenAPI specs from:
-            - [`blaxel-ai/sandbox`](https://github.com/blaxel-ai/sandbox) (sandbox client)
-            - [`blaxel-ai/controlplane`](https://github.com/blaxel-ai/controlplane) (controlplane client)
+            Automated PR to sync the generated SDK clients with the latest OpenAPI specs.
+
+            Inputs (check the generated code against these):
+            - Sandbox spec: https://github.com/blaxel-ai/sandbox/blob/${{ steps.specs.outputs.sandbox_sha }}/sandbox-api/docs/openapi.yml (sha256 `${{ steps.specs.outputs.sandbox_sha256 }}`)
+            - Controlplane spec: https://api.blaxel.ai/v0/openapi/controlplane.yml (sha256 `${{ steps.specs.outputs.controlplane_sha256 }}`)
 
             Generated by the **Update SDK definitions** workflow.
           labels: automated

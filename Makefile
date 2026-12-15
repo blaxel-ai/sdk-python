@@ -11,15 +11,23 @@ OPENAPI_PYTHON_CLIENT := uvx --python ">=3.11" --from "$(shell grep -o 'openapi-
 install:
 	uv sync --refresh --force-reinstall --group test --group dev
 
+# Set SANDBOX_DEFINITION / CONTROLPLANE_DEFINITION to a spec file already on disk to
+# generate from it instead of downloading the latest one (the definitions sync workflow
+# downloads pinned specs itself).
+SANDBOX_DEFINITION ?=
+CONTROLPLANE_DEFINITION ?=
+
 sdk-sandbox:
+ifeq ($(SANDBOX_DEFINITION),)
 	@echo "Downloading sandbox definition from blaxel-ai/sandbox"
 	@curl -H "Authorization: token $$(gh auth token)" \
 		-H "Accept: application/vnd.github.v3.raw" \
 		-o ./definition.yml \
 		https://api.github.com/repos/blaxel-ai/sandbox/contents/sandbox-api/docs/openapi.yml?ref=main
+endif
 	rm -rf src/blaxel/core/sandbox/client/api src/blaxel/core/sandbox/client/models
 	$(OPENAPI_PYTHON_CLIENT) generate \
-		--path=definition.yml \
+		--path=$(or $(SANDBOX_DEFINITION),definition.yml) \
 		--output-path=./tmp-sdk-sandbox \
 		--overwrite \
 		--custom-template-path=./templates \
@@ -34,14 +42,16 @@ sdk-sandbox:
 	uv run ruff check --fix
 
 sdk-controlplane:
+ifeq ($(CONTROLPLANE_DEFINITION),)
 	@echo "Downloading controlplane definition from blaxel-ai/controlplane"
 	@curl -H "Authorization: token $$(gh auth token)" \
 		-H "Accept: application/vnd.github.v3.raw" \
 		-o ./definition.yml \
 		https://api.github.com/repos/blaxel-ai/controlplane/contents/api/api/definitions/controlplane.yml?ref=main
+endif
 	rm -rf src/blaxel/core/client/api src/blaxel/core/client/models
 	$(OPENAPI_PYTHON_CLIENT) generate \
-		--path=definition.yml \
+		--path=$(or $(CONTROLPLANE_DEFINITION),definition.yml) \
 		--output-path=./tmp-sdk-python \
 		--overwrite \
 		--custom-template-path=./templates \
