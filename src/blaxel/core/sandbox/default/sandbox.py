@@ -47,6 +47,11 @@ from ...client.models.error import Error
 from ...client.models.sandbox_error import SandboxError
 from ...client.pagination import AsyncPaginatedList, make_async_paginated_list, normalize_cursor
 from ...client.types import UNSET, Unset
+from ...common.backoff import (
+    ARCHIVE_POLL_MAX_INTERVAL_SECONDS,
+    backoff_delay_seconds,
+    poll_delay_seconds,
+)
 from ...common.settings import settings
 from ...errors import (
     REQUEST_BLOCKED_CODE,
@@ -60,7 +65,6 @@ from ...errors import (
 from ..drift import RequestedSandbox, caller_stacklevel, drift_message, requested_from_model
 from ..drive_setup import _AsyncDriveSetup, _normalize_mount_drives, _requested_region
 from ..names import _invalid_name_hint
-from ..transient_retry import _backoff_delay_seconds
 from ..types import (
     SandboxConfiguration,
     SandboxCreateConfiguration,
@@ -263,7 +267,7 @@ def _is_transient_create_auth_failure(error: object) -> bool:
 
 
 def _create_auth_retry_delay(attempt: int) -> float:
-    return _backoff_delay_seconds(
+    return backoff_delay_seconds(
         attempt, CREATE_AUTH_RETRY_BASE_DELAY_SECONDS, CREATE_AUTH_RETRY_MAX_DELAY_SECONDS
     )
 
@@ -757,8 +761,17 @@ class _AsyncSandboxCallDescriptor:
         deadline = time.monotonic() + max_wait / 1000
         entry_deadline = time.monotonic() + min(ARCHIVE_ENTRY_MAX_WAIT_MS, max_wait) / 1000
         started = False
+        attempt = 0
         while True:
-            await asyncio.sleep(interval / 1000)
+            if started:
+                attempt += 1
+            remaining = max(deadline - time.monotonic(), 0.0)
+            await asyncio.sleep(
+                min(
+                    poll_delay_seconds(attempt, interval / 1000, ARCHIVE_POLL_MAX_INTERVAL_SECONDS),
+                    remaining,
+                )
+            )
             response = await get_sandbox(sandbox_name, client=client)
             sandbox = _unwrap_response(response, f"read sandbox {sandbox_name}")
             status = _status_of(sandbox)
@@ -1953,6 +1966,12 @@ SandboxInstance.archive = _AsyncSandboxCallDescriptor(
     saved processes start again from their configuration when the sandbox is
     unarchived. The export runs in the background: this waits until the sandbox
     is ARCHIVED, pass ``wait=False`` to return as soon as it is launched.
+
+    ``max_wait`` (ms, default 30 minutes) bounds the wait. ``interval`` (ms,
+    default 2 seconds) is the delay between status reads until the operation
+    starts; later reads back off to at most 10 seconds (or ``interval`` if
+    larger) plus a random jitter of up to one ``interval``, never below
+    ``interval``.
     """,
 )
 SandboxInstance.unarchive = _AsyncSandboxCallDescriptor(
@@ -1968,5 +1987,11 @@ SandboxInstance.unarchive = _AsyncSandboxCallDescriptor(
     filesystem is written back over its image. This waits until the restore is
     done and the saved processes are running again; pass ``wait=False`` to return
     while the sandbox is still UNARCHIVING.
+
+    ``max_wait`` (ms, default 30 minutes) bounds the wait. ``interval`` (ms,
+    default 2 seconds) is the delay between status reads until the operation
+    starts; later reads back off to at most 10 seconds (or ``interval`` if
+    larger) plus a random jitter of up to one ``interval``, never below
+    ``interval``.
     """,
 )
