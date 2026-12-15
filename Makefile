@@ -38,8 +38,8 @@ endif
 	# string body, which fails at call time on a str: send the string itself.
 	find src/blaxel/core/sandbox/client/api -name '*.py' \
 		-exec sed -i.bak 's/_kwargs\["content"\] = body\.payload$$/_kwargs["content"] = body/' {} \; -exec rm -f {}.bak \;
-	uv run ruff format
-	uv run ruff check --fix
+	uv run ruff format src/blaxel/core/sandbox/client
+	uv run ruff check --fix src/blaxel/core/sandbox/client
 
 sdk-controlplane:
 ifeq ($(CONTROLPLANE_DEFINITION),)
@@ -58,8 +58,8 @@ endif
 		--config=./openapi-python-client.yml
 	cp -r ./tmp-sdk-python/blaxel/* ./src/blaxel/core/client
 	rm -rf ./tmp-sdk-python
-	uv run ruff format
-	uv run ruff check --fix
+	uv run ruff format src/blaxel/core/client
+	uv run ruff check --fix src/blaxel/core/client
 
 sdk: sdk-sandbox sdk-controlplane
 
