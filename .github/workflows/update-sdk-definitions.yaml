@@ -29,8 +29,13 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install dependencies
-        run: uv sync --group dev
+      # Only the generator and ruff are needed, installed from a hash-locked file so
+      # every package (direct and transitive) is an exact, verified version.
+      - name: Install pinned codegen tools
+        run: |
+          uv venv "$RUNNER_TEMP/codegen"
+          uv pip install --python "$RUNNER_TEMP/codegen" --require-hashes \
+            -r .github/sdk-codegen-requirements.txt
 
       # Specs are pinned before generation: the sandbox spec is read at the exact
       # commit main points to (immutable URL), and both files are fingerprinted with
@@ -68,7 +73,9 @@ jobs:
         run: |
           make sdk \
             SANDBOX_DEFINITION="$RUNNER_TEMP/sandbox.yml" \
-            CONTROLPLANE_DEFINITION="$RUNNER_TEMP/controlplane.yml"
+            CONTROLPLANE_DEFINITION="$RUNNER_TEMP/controlplane.yml" \
+            OPENAPI_PYTHON_CLIENT="$RUNNER_TEMP/codegen/bin/openapi-python-client" \
+            RUFF="$RUNNER_TEMP/codegen/bin/ruff"
 
       - name: Show changes
         run: |

@@ -5,8 +5,10 @@ GIT_COMMIT := $(shell git rev-parse HEAD 2>/dev/null || echo "unknown")
 GIT_COMMIT_SHORT := $(shell git rev-parse --short HEAD 2>/dev/null || echo "unknown")
 
 # The generator needs Python 3.11+ while the SDK venv may be 3.10: run it with uvx,
-# at the version pinned in pyproject.toml.
-OPENAPI_PYTHON_CLIENT := uvx --python ">=3.11" --from "$(shell grep -o 'openapi-python-client==[0-9.]*' pyproject.toml)" openapi-python-client
+# at the version pinned in pyproject.toml. The definitions sync workflow overrides
+# OPENAPI_PYTHON_CLIENT and RUFF with tools installed from a hash-locked file.
+RUFF ?= uv run ruff
+OPENAPI_PYTHON_CLIENT ?= uvx --python ">=3.11" --from "$(shell grep -o 'openapi-python-client==[0-9.]*' pyproject.toml)" openapi-python-client
 
 install:
 	uv sync --refresh --force-reinstall --group test --group dev
@@ -38,8 +40,8 @@ endif
 	# string body, which fails at call time on a str: send the string itself.
 	find src/blaxel/core/sandbox/client/api -name '*.py' \
 		-exec sed -i.bak 's/_kwargs\["content"\] = body\.payload$$/_kwargs["content"] = body/' {} \; -exec rm -f {}.bak \;
-	uv run ruff format src/blaxel/core/sandbox/client
-	uv run ruff check --fix src/blaxel/core/sandbox/client
+	$(RUFF) format src/blaxel/core/sandbox/client
+	$(RUFF) check --fix src/blaxel/core/sandbox/client
 
 sdk-controlplane:
 ifeq ($(CONTROLPLANE_DEFINITION),)
@@ -58,8 +60,8 @@ endif
 		--config=./openapi-python-client.yml
 	cp -r ./tmp-sdk-python/blaxel/* ./src/blaxel/core/client
 	rm -rf ./tmp-sdk-python
-	uv run ruff format src/blaxel/core/client
-	uv run ruff check --fix src/blaxel/core/client
+	$(RUFF) format src/blaxel/core/client
+	$(RUFF) check --fix src/blaxel/core/client
 
 sdk: sdk-sandbox sdk-controlplane
 
