@@ -21,6 +21,7 @@ from .client.models import (
 from .default import (
     MAX_CREATION_TIMEOUT_SECONDS,
     CodeInterpreter,
+    EnvUpdate,
     SandboxAPIError,
     SandboxCodegen,
     SandboxCreationTimeoutError,
@@ -34,6 +35,8 @@ from .default import (
     SandboxSystem,
     is_creation_timeout_error,
 )
+from .drive_setup import SandboxDriveSetupError
+from .names import SANDBOX_NAME_MAX_LENGTH, is_valid_sandbox_name, sanitize_sandbox_name
 from .sync import (
     SyncCodeInterpreter,
     SyncSandboxCodegen,
@@ -55,6 +58,7 @@ from .types import (
     ResponseError,
     SandboxConfiguration,
     SandboxCreateConfiguration,
+    SandboxDriveMountConfiguration,
     SandboxFilesystemFile,
     SandboxPreviewCreateConfiguration,
     SandboxUpdateNetwork,
@@ -78,13 +82,19 @@ __all__ = [
     "ResponseError",
     "SandboxInstance",
     "SandboxAPIError",
+    "EnvUpdate",
     "SandboxCreationTimeoutError",
     "is_creation_timeout_error",
     "MAX_CREATION_TIMEOUT_SECONDS",
+    "SANDBOX_NAME_MAX_LENGTH",
+    "is_valid_sandbox_name",
+    "sanitize_sandbox_name",
     "SessionCreateOptions",
     "SessionWithToken",
     "SandboxConfiguration",
     "SandboxCreateConfiguration",
+    "SandboxDriveMountConfiguration",
+    "SandboxDriveSetupError",
     "VolumeBinding",
     "WatchEvent",
     "WatchHandle",

@@ -1,6 +1,7 @@
 import json
+import math
 from datetime import datetime
-from typing import Any, Awaitable, Callable, Dict, List, TypeVar, Union
+from typing import AbstractSet, Any, Awaitable, Callable, Dict, List, NoReturn, TypeVar, Union
 
 import httpx
 from attrs import define as _attrs_define
@@ -16,7 +17,10 @@ from ..client.models import (
     VolumeAttachmentType,
 )
 from ..client.types import UNSET
+from ..drive import DriveCreateConfiguration
 from ..errors import BlaxelError
+from .client import errors as client_errors
+from .client.models.error_response import ErrorResponse
 from .client.models.process_request import ProcessRequest
 from .client.models.process_response import ProcessResponse
 from .client.types import Response as ApiResponse
@@ -118,6 +122,29 @@ class VolumeBinding:
         )
 
 
+class SandboxDriveMountConfiguration:
+    """A drive to mount on the sandbox.
+
+    Give ``drive_name`` for a drive that already exists, or ``create`` (a
+    ``DriveCreateConfiguration`` or dict) for a new one. New drives are created in the
+    sandbox's region.
+    """
+
+    def __init__(
+        self,
+        mount_path: str,
+        drive_name: str | None = None,
+        create: DriveCreateConfiguration | dict | None = None,
+        drive_path: str = "/",
+        read_only: bool = False,
+    ):
+        self.mount_path = mount_path
+        self.drive_name = drive_name
+        self.create = create
+        self.drive_path = drive_path
+        self.read_only = read_only
+
+
 class SandboxConfiguration:
     def __init__(
         self,
@@ -192,7 +219,12 @@ class SandboxUpdateNetwork:
 
 
 class SandboxCreateConfiguration:
-    """Simplified configuration for creating sandboxes with default values."""
+    """Simplified configuration for creating sandboxes with default values.
+
+    Pass it, or a dict with the same keys, to ``SandboxInstance.create``, whose
+    docstring lists the fields (``memory`` is in MB) and the name and
+    ``lifecycle`` rules.
+    """
 
     def __init__(
         self,
@@ -403,6 +435,23 @@ class SandboxCreateConfiguration:
         return volume_attachment
 
 
+def raise_error_response(
+    error: ErrorResponse, message: str, plain_statuses: AbstractSet[int]
+) -> NoReturn:
+    """Raise a modeled sandbox API error from a wrapper.
+
+    Statuses in ``plain_statuses`` keep their historical
+    ``Exception("<message>: <error>")``. Any other status was undocumented
+    before, so the generated client raised its typed error; keep raising that.
+    """
+    response = error._response
+    if response is not None and response.status_code not in plain_statuses:
+        raise client_errors.from_response(
+            response.status_code, response.content, response.headers, response=response
+        )
+    raise Exception(f"{message}: {error.error}")
+
+
 @_attrs_define
 class ProcessRequestWithLog(ProcessRequest):
     on_log: Callable[[str], None] | None = None
@@ -490,6 +539,38 @@ def api_result(response: ApiResponse[Any], model: type[ParsedT]) -> ParsedT:
     if response.status_code < 300 and isinstance(response.parsed, model):
         return response.parsed
     raise ResponseError.from_api_response(response)
+
+
+# GET /process/{identifier}/wait holds at most this long: just under the gateway's 120s cut.
+PROCESS_WAIT_MAX_SECONDS = 119
+
+
+def wait_seconds(remaining: float) -> int:
+    """Server-side hold for one long-poll, given the seconds left on the caller's deadline."""
+    return max(1, math.ceil(min(PROCESS_WAIT_MAX_SECONDS, remaining)))
+
+
+def wait_request_timeout(seconds: int, remaining: float) -> httpx.Timeout:
+    """Client timeout for a long-poll: outlast the server hold, but end near the caller's deadline.
+
+    A held request cannot be interrupted, so the remaining time also caps it.
+    """
+    total = min(seconds + 10.0, remaining + 1.0)
+    return httpx.Timeout(total, connect=min(10.0, total))
+
+
+def is_missing_route(response: httpx.Response) -> bool:
+    """True for gin's plain-text 404 on an unknown route (sandbox older than the endpoint).
+
+    A JSON 404 is the endpoint saying the process does not exist.
+    """
+    if response.status_code != 404:
+        return False
+    try:
+        response.json()
+    except ValueError:
+        return True
+    return False
 
 
 # -----------------------------
