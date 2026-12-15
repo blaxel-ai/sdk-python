@@ -18,6 +18,7 @@ from urllib.parse import urlparse
 
 import httpx
 
+from ..authentication.types import CredentialsError
 from .settings import settings
 
 try:
@@ -58,6 +59,13 @@ _IGNORED_EXCEPTIONS = (
     SystemExit,  # Program exit
     CancelledError,  # Async task cancellation
 )
+
+# User-configuration errors the SDK raises on purpose when credentials are
+# missing, incomplete, or revoked (no BL_API_KEY / BL_WORKSPACE, or a device-mode
+# session that needs `bl login`). They carry an actionable message telling the
+# caller to fix their own setup -- an environment issue, not an SDK defect -- so,
+# like optional-dependency import errors, they must not be reported to Sentry.
+_USER_CONFIGURATION_EXCEPTIONS = (CredentialsError,)
 
 # Optional dependencies that may not be installed - import errors for these are expected
 _OPTIONAL_DEPENDENCIES = ("opentelemetry",)
@@ -419,7 +427,9 @@ def _should_capture_unhandled_exception(exc_type, exc_value) -> bool:
     """Return whether an unhandled exception represents an SDK failure."""
     if not exc_type or exc_value is None or not _is_from_sdk(exc_value):
         return False
-    if issubclass(exc_type, _IGNORED_EXCEPTIONS):
+    if issubclass(exc_type, _IGNORED_EXCEPTIONS) or issubclass(
+        exc_type, _USER_CONFIGURATION_EXCEPTIONS
+    ):
         return False
     return not _is_optional_dependency_error(exc_type, exc_value)
 
