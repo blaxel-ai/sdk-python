@@ -19,6 +19,8 @@ REPO = Path(__file__).resolve().parents[2]
 
 def _spec(marker: Path) -> str:
     run = f'__import__("os").system("touch {marker}")'
+    # YAML double-quoted, so the generator sees a real newline before the payload.
+    newline_run = "d\\n" + run.replace('"', '\\"')
     return f"""
 openapi: 3.0.0
 info: {{title: 'evil \"\"\" + {run} + \"\"\"', version: "1"}}
@@ -35,7 +37,9 @@ components:
   schemas:
     Kind:
       type: string
-      enum: ['a", {run}, "', b]
+      # A quote, a backslash-escaped quote and a newline: each would end the string
+      # literal in `KEY = "{{{{ value }}}}"` if the generator did not escape enum values.
+      enum: ['a", {run}, "', 'c\\", {run}, \\"', "{newline_run}", b]
     Thing:
       type: object
       description: 'x \"\"\" ; {run} ; \"\"\"'
