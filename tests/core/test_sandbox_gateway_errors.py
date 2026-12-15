@@ -184,3 +184,38 @@ async def test_wait_keeps_polling_through_a_retryable_gateway_answer(cls):
 
     assert result.status == "completed"
     assert len(gateway.paths) == 2
+
+
+# Every code the gateway sends with retryable: true, with the status it uses.
+RETRYABLE_GATEWAY_ANSWERS = [
+    ("WORKLOAD_UNAVAILABLE", 404, "not_dispatched"),
+    ("WORKLOAD_UNREACHABLE", 503, "not_dispatched"),
+    ("ROUTING_UNAVAILABLE", 503, "not_dispatched"),
+    ("UPSTREAM_CONNECT_FAILED", 502, "not_dispatched"),
+    ("UPSTREAM_CONNECT_TIMEOUT", 502, "not_dispatched"),
+    ("UPSTREAM_ERROR", 502, "dispatched_unknown"),
+    ("UPSTREAM_TIMEOUT", 504, "dispatched_unknown"),
+    ("GATEWAY_INTERNAL_ERROR", 500, "dispatched_unknown"),
+]
+
+
+@pytest.mark.parametrize("cls", [SandboxInstance, SyncSandboxInstance])
+@pytest.mark.parametrize("code,status,dispatch_state", RETRYABLE_GATEWAY_ANSWERS)
+@pytest.mark.asyncio
+async def test_wait_polls_through_a_retryable_code_to_the_deletion(
+    cls, code, status, dispatch_state
+):
+    # A delete cuts the in-flight poll (502 UPSTREAM_ERROR); the next poll sees the deletion.
+    answers = (
+        gateway_answer(code, status, retryable=True, dispatch_state=dispatch_state),
+        gateway_answer("WORKLOAD_DELETED", 410, retryable=False),
+    )
+    with FakeGateway(*answers) as gateway:
+        sandbox = sandbox_at(cls, gateway.url)
+        with pytest.raises(GatewayError) as excinfo:
+            result = sandbox.process.wait("job", max_wait=5000, interval=10)
+            if cls is SandboxInstance:
+                await result
+
+    assert excinfo.value.code == "WORKLOAD_DELETED"
+    assert len(gateway.paths) == 2

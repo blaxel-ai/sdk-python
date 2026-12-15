@@ -535,9 +535,11 @@ class ResponseError(BlaxelError):
 _TRANSIENT_GATEWAY_CODES = frozenset(
     {
         "WORKLOAD_UNAVAILABLE",
+        "WORKLOAD_UNREACHABLE",
         "ROUTING_UNAVAILABLE",
         "UPSTREAM_CONNECT_FAILED",
         "UPSTREAM_CONNECT_TIMEOUT",
+        "UPSTREAM_ERROR",
         "UPSTREAM_TIMEOUT",
         "GATEWAY_INTERNAL_ERROR",
     }
