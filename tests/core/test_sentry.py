@@ -264,6 +264,18 @@ except errors.UnexpectedStatus as exc:
         assert installed_sentry_hooks.captured == []
         assert installed_sentry_hooks.main_hook_calls == [(type(exc), exc, exc.__traceback__)]
 
+    def test_other_auth_failure_is_still_captured(self, installed_sentry_hooks):
+        """Only CredentialsError is skipped: a real fault in the auth code still reports."""
+        exc = _raise_in_sdk(
+            "core/authentication/clientcredentials.py",
+            "raise RuntimeError('unexpected token parsing failure')",
+        )
+
+        sys.excepthook(type(exc), exc, exc.__traceback__)
+        _wait_for_background_capture()
+
+        assert installed_sentry_hooks.captured == [(exc, "excepthook")]
+
     def test_actual_worker_thread_failure_is_captured_and_chained(self, installed_sentry_hooks):
         namespace = _define_in_file(
             _sdk_filename("core/worker.py"),
