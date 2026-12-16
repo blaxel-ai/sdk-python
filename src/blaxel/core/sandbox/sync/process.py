@@ -24,6 +24,7 @@ from ..types import (
     StreamHandle,
     api_result,
     is_missing_route,
+    raise_if_gateway_error,
     wait_request_timeout,
     wait_seconds,
 )
@@ -169,7 +170,9 @@ class SyncSandboxProcess(SyncSandboxAction):
                 with httpx.Client() as client_instance:
                     with client_instance.stream("GET", url, headers=headers) as response:
                         if response.status_code != 200:
-                            raise Exception(f"Failed to stream logs: {response.read().decode()}")
+                            response.read()
+                            raise_if_gateway_error(response)
+                            raise Exception(f"Failed to stream logs: {response.content.decode()}")
                         buffer = ""
                         for chunk in response.iter_text():
                             if closed.is_set():
@@ -364,6 +367,7 @@ class SyncSandboxProcess(SyncSandboxAction):
             ) as response:
                 if response.status_code >= 400:
                     error_text = response.read()
+                    raise_if_gateway_error(response)
                     raise Exception(f"Failed to execute process: {error_text}")
 
                 content_type = response.headers.get("Content-Type", "")

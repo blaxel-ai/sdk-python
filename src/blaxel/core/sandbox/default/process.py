@@ -23,6 +23,7 @@ from ..types import (
     SandboxConfiguration,
     api_result,
     is_missing_route,
+    raise_if_gateway_error,
     wait_request_timeout,
     wait_seconds,
 )
@@ -198,7 +199,9 @@ class SandboxProcess(SandboxAction):
                 async with httpx.AsyncClient(timeout=None) as client_instance:
                     async with client_instance.stream("GET", url, headers=headers) as response:
                         if response.status_code != 200:
-                            raise Exception(f"Failed to stream logs: {await response.aread()}")
+                            await response.aread()
+                            raise_if_gateway_error(response)
+                            raise Exception(f"Failed to stream logs: {response.content!r}")
 
                         buffer = ""
                         async for chunk in response.aiter_text():
@@ -414,6 +417,7 @@ class SandboxProcess(SandboxAction):
             ) as response:
                 if response.status_code >= 400:
                     error_text = await response.aread()
+                    raise_if_gateway_error(response)
                     raise Exception(f"Failed to execute process: {error_text}")
 
                 content_type = response.headers.get("Content-Type", "")

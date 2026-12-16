@@ -26,6 +26,7 @@ from ..types import (
     SandboxFilesystemFile,
     WatchEvent,
     WatchHandle,
+    raise_if_gateway_error,
 )
 from .action import SyncSandboxAction
 
@@ -161,6 +162,7 @@ class SyncSandboxFileSystem(SyncSandboxAction):
             with self.get_client() as client_instance:
                 response = client_instance.put(url, files=files, data=data, headers=headers)
                 if not response.is_success:
+                    raise_if_gateway_error(response)
                     raise Exception(
                         f"Failed to write binary: {response.status_code} {response.text}"
                     )
@@ -511,6 +513,8 @@ class SyncSandboxFileSystem(SyncSandboxAction):
                     "GET", url, params=params, headers=headers, extensions={"trace": trace}
                 ) as response:
                     if not response.is_success:
+                        response.read()
+                        raise_if_gateway_error(response)
                         raise Exception(f"Failed to start watching: {response.status_code}")
                     buffer = ""
                     for chunk in response.iter_text():
