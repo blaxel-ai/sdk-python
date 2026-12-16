@@ -15,7 +15,6 @@ executionplane#171).
 """
 
 import asyncio
-import os
 
 import pytest
 import pytest_asyncio
@@ -34,7 +33,7 @@ from tests.helpers import (
     wait_for_sandbox_deletion,
 )
 
-default_region = "eu-dub-1" if os.environ.get("BL_ENV") == "dev" else "us-was-1"
+default_region = "us-was-1"
 
 MOUNT_SETTLE_S = 3
 
