@@ -17,7 +17,10 @@ from typing import Any
 from urllib.parse import urlparse
 
 import httpx
+import requests
 
+from ..authentication.types import CredentialsError
+from ..errors import BlaxelError
 from .settings import settings
 
 try:
@@ -64,6 +67,35 @@ _IGNORED_EXCEPTIONS = (
     CancelledError,  # Async task cancellation
 )
 
+# httpx transport failures that reflect the network or the remote peer rather than
+# an SDK defect: a DNS/connection failure or drop (``NetworkError`` -> ``ConnectError``,
+# ``ReadError`` ...), a timeout (``TimeoutException`` -> ``ConnectTimeout`` ...), the
+# server breaking the protocol (``RemoteProtocolError``), or a proxy failure
+# (``ProxyError``). The SDK already treats these as transient and retryable
+# (``sandbox/transient_retry.py``); reporting the ones that still escape as
+# "Unhandled SDK exception" only produces environmental noise (SDK-PYTHON-13Z).
+# Client-side protocol faults (``LocalProtocolError``, ``UnsupportedProtocol``) are
+# deliberately excluded here so genuine SDK request-construction bugs are still
+# captured. The ``requests`` equivalents (``ConnectionError``, which covers proxy
+# and SSL failures, and ``Timeout``) come from the job runner and the
+# client-credentials token request, which use ``requests`` instead of httpx. Its
+# ``HTTPError`` (a server response) stays reportable.
+_NETWORK_ERROR_TYPES = (
+    httpx.TimeoutException,
+    httpx.NetworkError,
+    httpx.RemoteProtocolError,
+    httpx.ProxyError,
+    requests.exceptions.ConnectionError,
+    requests.exceptions.Timeout,
+)
+
+# User-configuration errors the SDK raises on purpose when credentials are
+# missing, incomplete, or revoked (no BL_API_KEY / BL_WORKSPACE, or a device-mode
+# session that needs `bl login`). They carry an actionable message telling the
+# caller to fix their own setup -- an environment issue, not an SDK defect -- so,
+# like optional-dependency import errors, they must not be reported to Sentry.
+_USER_CONFIGURATION_EXCEPTIONS = (CredentialsError,)
+
 # Optional dependencies that may not be installed - import errors for these are expected
 _OPTIONAL_DEPENDENCIES = ("opentelemetry",)
 _SAFE_ERROR_CODES = {
@@ -72,6 +104,7 @@ _SAFE_ERROR_CODES = {
     "SANDBOX_ALREADY_EXISTS",
     "VOLUME_ALREADY_ATTACHED",
     "VOLUME_ALREADY_EXISTS",
+    "WORKLOAD_DELETED",
     "WORKLOAD_UNAVAILABLE",
 }
 
@@ -439,11 +472,39 @@ def _is_optional_dependency_error(exc_type, exc_value, seen: set[int] | None = N
     return False
 
 
+def _is_network_error(exc_type) -> bool:
+    """Whether the exception is a transport/network failure, not an SDK defect."""
+    return issubclass(exc_type, _NETWORK_ERROR_TYPES)
+
+
+def _is_server_response_error(exc_value: BaseException) -> bool:
+    """Check whether the exception is a typed Blaxel API error, not an SDK defect.
+
+    ``BlaxelError`` and its subclasses -- ``UnexpectedStatus`` and the other HTTP
+    status errors (``APIStatusError``/``ConflictError``/``RateLimitError``), the
+    resource ``*APIError`` wrappers, and the legacy ``ResponseError`` -- are raised
+    deliberately to hand the caller a server response (an authorization failure, a
+    404, a 409 conflict, a rate limit, an undocumented status, ...) or an expected
+    operational condition. An uncaught one means the caller did not handle a server
+    response; that is an application concern, not a defect in the installed SDK.
+    Reporting it floods the SDK's error tracker with app-level noise (e.g. HTTP
+    403). Genuine SDK bugs still raise ``TypeError``/``KeyError``/``AttributeError``
+    and keep being reported, so this cannot hide a real defect.
+    """
+    return isinstance(exc_value, BlaxelError)
+
+
 def _should_capture_unhandled_exception(exc_type, exc_value) -> bool:
     """Return whether an unhandled exception represents an SDK failure."""
     if not exc_type or exc_value is None or not _is_from_sdk(exc_value):
         return False
-    if issubclass(exc_type, _IGNORED_EXCEPTIONS):
+    if issubclass(exc_type, _IGNORED_EXCEPTIONS) or issubclass(
+        exc_type, _USER_CONFIGURATION_EXCEPTIONS
+    ):
+        return False
+    if _is_server_response_error(exc_value):
+        return False
+    if _is_network_error(exc_type):
         return False
     return not _is_optional_dependency_error(exc_type, exc_value)
 
