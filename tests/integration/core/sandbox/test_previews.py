@@ -112,18 +112,21 @@ class TestPreviewCreate(TestPreviewOperations):
 
     async def test_creates_preview_with_custom_prefix_url(self):
         """Test creating a preview with custom prefix URL."""
+        # Prefixes are unique across the workspace, and parallel CI runs share
+        # one workspace, so a fixed prefix fails with PREVIEW_URL_IN_USE.
+        prefix = unique_name("prefix")
         preview = await self.sandbox.previews.create(
             {
                 "metadata": {"name": "prefix-preview"},
                 "spec": {
                     "port": 3000,
-                    "prefix_url": "my-custom-prefix",
+                    "prefix_url": prefix,
                     "public": True,
                 },
             }
         )
 
-        assert "my-custom-prefix" in preview.spec.url
+        assert prefix in preview.spec.url
 
         await self.sandbox.previews.delete("prefix-preview")
 

@@ -88,7 +88,15 @@ def is_transient_reset_error(error: BaseException) -> bool:
 
 
 def is_retryable_read_error(error: Exception) -> bool:
-    """Temporary failures that a bounded process status poll can observe again."""
+    """Temporary failures that a bounded process status poll can observe again.
+
+    A gateway answer is retried only when ``GatewayError.retryable`` says so,
+    whatever its status: a deleted sandbox (WORKLOAD_DELETED) never comes back.
+    """
+    from .types import GatewayError
+
+    if isinstance(error, GatewayError):
+        return error.retryable is True
     status = getattr(getattr(error, "response", None), "status_code", None)
     return (
         status in {408, 429, 500, 502, 503, 504}

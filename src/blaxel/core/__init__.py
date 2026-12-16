@@ -34,6 +34,7 @@ from .mcp import BlaxelMcpServerTransport, websocket_client
 from .models import BLModel, bl_model
 from .sandbox import (
     CodeInterpreter,
+    GatewayError,
     ResponseError,
     SandboxAPIError,
     SandboxCodegen,
@@ -72,6 +73,7 @@ __all__ = [
     "is_blaxel_error",
     "is_feature_not_enabled_error",
     "ResponseError",
+    "GatewayError",
     "VolumeAPIError",
     "SecretAPIError",
     "BlAgent",
