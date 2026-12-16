@@ -25,6 +25,7 @@ from ..types import (
     SandboxConfiguration,
     SandboxFilesystemFile,
     WatchEvent,
+    raise_if_gateway_error,
 )
 from .action import SandboxAction
 
@@ -184,6 +185,7 @@ class SandboxFileSystem(SandboxAction):
             try:
                 content_bytes = await response.aread()
                 if not response.is_success:
+                    raise_if_gateway_error(response)
                     error_text = content_bytes.decode("utf-8", errors="ignore")
                     raise Exception(f"Failed to write binary: {response.status_code} {error_text}")
                 result = SuccessResponse.from_dict(json.loads(content_bytes))
@@ -700,6 +702,8 @@ class SandboxFileSystem(SandboxAction):
                     "GET", url, params=params, headers=headers
                 ) as response:
                     if not response.is_success:
+                        await response.aread()
+                        raise_if_gateway_error(response)
                         raise Exception(f"Failed to start watching: {response.status_code}")
                     buffer = ""
                     async for chunk in response.aiter_text():

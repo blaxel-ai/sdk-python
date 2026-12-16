@@ -18,15 +18,22 @@ from typing import Any, cast
 
 import httpx
 import pytest
+import requests
 
 import blaxel
 import blaxel.core.common.sentry as sentry
+from blaxel.core.authentication.types import CredentialsError
 from blaxel.core.client import Client, errors
 from blaxel.core.client.api.jobs.create_job_execution import _parse_response
 from blaxel.core.common.sentry import (
     _OPTIONAL_INTEGRATION_ENTRYPOINT_MODULES,
     _is_optional_dependency_error,
+    _is_server_response_error,
+    _missing_module_name,
 )
+from blaxel.core.errors import BlaxelError
+from blaxel.core.jobs import bl_start_job
+from blaxel.core.sandbox.types import ResponseError
 
 
 def _raise_in_file(filename: str, code: str, namespace=None) -> BaseException:
@@ -303,6 +310,21 @@ except errors.UnexpectedStatus as exc:
         assert installed_sentry_hooks.captured == []
         assert installed_sentry_hooks.main_hook_calls == [(type(exc), exc, exc.__traceback__)]
 
+    def test_unhandled_http_response_error_is_not_captured(self, installed_sentry_hooks):
+        """Regression for SDK-PYTHON-143: an uncaught HTTP 403 the server returned is a
+        typed API response the caller failed to handle, not a defect in the SDK."""
+        exc = _raise_in_sdk(
+            "core/client/api/compute/get_sandbox.py",
+            "from blaxel.core.client.errors import UnexpectedStatus\n"
+            'raise UnexpectedStatus(403, b\'{"error": "Forbidden"}\', {})',
+        )
+
+        sys.excepthook(type(exc), exc, exc.__traceback__)
+        _wait_for_background_capture()
+
+        assert installed_sentry_hooks.captured == []
+        assert installed_sentry_hooks.main_hook_calls == [(type(exc), exc, exc.__traceback__)]
+
     def test_unhandled_sdk_raised_http_error_is_still_captured(self, installed_sentry_hooks):
         """An HTTP status error the SDK itself raises (e.g. the generated client's
         UnexpectedStatus) is a genuine SDK failure and stays reportable."""
@@ -324,6 +346,36 @@ raise UnexpectedStatus()
         assert installed_sentry_hooks.captured == [(exc, "excepthook")]
         assert installed_sentry_hooks.main_hook_calls == [(type(exc), exc, exc.__traceback__)]
 
+    def test_unhandled_typed_status_errors_are_not_captured(self, installed_sentry_hooks):
+        """Conflict, rate-limit, and other typed Blaxel API errors are server responses."""
+        conflict = _raise_in_sdk(
+            "core/client/api/compute/create_sandbox.py",
+            "from blaxel.core.client.errors import ConflictError\n"
+            'raise ConflictError(409, b\'{"error": "exists"}\', {})',
+        )
+        rate_limited = _raise_in_sdk(
+            "core/client/api/compute/create_sandbox.py",
+            "from blaxel.core.client.errors import RateLimitError\n"
+            'raise RateLimitError(429, b\'{"error": "slow down"}\', {"retry-after": "1"})',
+        )
+
+        for exc in (conflict, rate_limited):
+            sys.excepthook(type(exc), exc, exc.__traceback__)
+        _wait_for_background_capture()
+
+        assert installed_sentry_hooks.captured == []
+
+    def test_unhandled_sdk_bug_is_still_captured_alongside_the_http_filter(
+        self, installed_sentry_hooks
+    ):
+        """Anti-over-suppression: a genuine SDK defect is not a BlaxelError and reports."""
+        exc = _raise_in_sdk("core/broken.py", "raise KeyError('metadata')")
+
+        sys.excepthook(type(exc), exc, exc.__traceback__)
+        _wait_for_background_capture()
+
+        assert installed_sentry_hooks.captured == [(exc, "excepthook")]
+
     def test_unhandled_sdk_exception_is_captured_and_chained(self, installed_sentry_hooks):
         exc = _raise_in_sdk("core/broken.py", "raise RuntimeError('sdk failure')")
 
@@ -332,6 +384,35 @@ raise UnexpectedStatus()
 
         assert installed_sentry_hooks.captured == [(exc, "excepthook")]
         assert installed_sentry_hooks.main_hook_calls == [(type(exc), exc, exc.__traceback__)]
+
+    def test_unhandled_credentials_error_is_not_captured(self, installed_sentry_hooks):
+        """Regression for SDK-PYTHON-146: a missing/revoked-credentials error is a
+        user configuration problem, not an SDK defect, so it must not reach Sentry
+        even though it is raised from SDK code and reaches the excepthook unhandled.
+        """
+        exc = _raise_in_file(
+            _sdk_filename("core/authentication/types.py"),
+            "raise CredentialsError('No Blaxel credentials found.')",
+            {"CredentialsError": CredentialsError},
+        )
+
+        sys.excepthook(type(exc), exc, exc.__traceback__)
+        _wait_for_background_capture()
+
+        assert installed_sentry_hooks.captured == []
+        assert installed_sentry_hooks.main_hook_calls == [(type(exc), exc, exc.__traceback__)]
+
+    def test_other_auth_failure_is_still_captured(self, installed_sentry_hooks):
+        """Only CredentialsError is skipped: a real fault in the auth code still reports."""
+        exc = _raise_in_sdk(
+            "core/authentication/clientcredentials.py",
+            "raise RuntimeError('unexpected token parsing failure')",
+        )
+
+        sys.excepthook(type(exc), exc, exc.__traceback__)
+        _wait_for_background_capture()
+
+        assert installed_sentry_hooks.captured == [(exc, "excepthook")]
 
     def test_actual_worker_thread_failure_is_captured_and_chained(self, installed_sentry_hooks):
         namespace = _define_in_file(
@@ -557,6 +638,67 @@ class BrokenFinalizer:
         assert installed_sentry_hooks.captured == []
         assert installed_sentry_hooks.main_hook_calls == [(type(exc), exc, exc.__traceback__)]
 
+    def test_unhandled_optional_import_without_name_is_filtered_and_chained(
+        self, installed_sentry_hooks
+    ):
+        """Regression for SDK-PYTHON-C9: a llama_index import failure raised from
+        inside the optional integration must stay filtered even when the error
+        carries no ``name`` attribute (so only its message identifies it)."""
+        exc = _raise_in_sdk(
+            "llamaindex/model.py",
+            "raise ModuleNotFoundError(\"No module named 'llama_index'\")",
+        )
+
+        sys.excepthook(type(exc), exc, exc.__traceback__)
+        _wait_for_background_capture()
+
+        assert installed_sentry_hooks.captured == []
+        assert installed_sentry_hooks.main_hook_calls == [(type(exc), exc, exc.__traceback__)]
+
+    def test_unhandled_network_error_is_filtered_and_chained(self, installed_sentry_hooks):
+        """Regression for SDK-PYTHON-13Z: transport drops are environmental, not SDK bugs."""
+        exc = _raise_in_file(
+            _sdk_filename("core/sandbox/default/process.py"),
+            "raise httpx.ConnectError('All connection attempts failed')",
+            {"httpx": httpx},
+        )
+
+        sys.excepthook(type(exc), exc, exc.__traceback__)
+        _wait_for_background_capture()
+
+        assert installed_sentry_hooks.captured == []
+        assert installed_sentry_hooks.main_hook_calls == [(type(exc), exc, exc.__traceback__)]
+
+    def test_unhandled_requests_connection_error_is_filtered_and_chained(
+        self, installed_sentry_hooks
+    ):
+        """The job runner and the token request use requests, not httpx."""
+        exc = _raise_in_file(
+            _sdk_filename("core/jobs/__init__.py"),
+            "raise requests.exceptions.ConnectionError(\"Failed to resolve 'api.blaxel.ai'\")",
+            {"requests": requests},
+        )
+
+        sys.excepthook(type(exc), exc, exc.__traceback__)
+        _wait_for_background_capture()
+
+        assert installed_sentry_hooks.captured == []
+        assert installed_sentry_hooks.main_hook_calls == [(type(exc), exc, exc.__traceback__)]
+
+    def test_unhandled_local_protocol_error_is_still_captured(self, installed_sentry_hooks):
+        """A client-side protocol fault is a genuine SDK bug, unlike a transport drop."""
+        exc = _raise_in_file(
+            _sdk_filename("core/broken.py"),
+            "raise httpx.LocalProtocolError('malformed request built by the SDK')",
+            {"httpx": httpx},
+        )
+
+        sys.excepthook(type(exc), exc, exc.__traceback__)
+        _wait_for_background_capture()
+
+        assert installed_sentry_hooks.captured == [(exc, "excepthook")]
+        assert installed_sentry_hooks.main_hook_calls == [(type(exc), exc, exc.__traceback__)]
+
     def test_similar_application_path_is_not_treated_as_sdk(self, installed_sentry_hooks):
         exc = _raise_in_file(
             "/tmp/customer/blaxel/core/broken.py",
@@ -656,6 +798,229 @@ class BrokenFinalizer:
 
         assert installed_sentry_hooks.captured == []
         assert installed_sentry_hooks.thread_hook_calls == [args]
+
+    @pytest.mark.skipif(
+        not sentry._EXCEPTION_GROUP_TYPES,
+        reason="Exception groups require Python 3.11 or the exceptiongroup backport",
+    )
+    def test_exception_group_filters_http_response_leaf_but_keeps_sdk_bug(
+        self, installed_sentry_hooks
+    ):
+        http_exc = _raise_in_sdk(
+            "core/client/api/compute/get_sandbox.py",
+            "from blaxel.core.client.errors import UnexpectedStatus\n"
+            "raise UnexpectedStatus(403, b'forbidden', {})",
+        )
+        bug_exc = _raise_in_sdk("core/broken.py", "raise RuntimeError('real sdk bug')")
+        group_type = sentry._EXCEPTION_GROUP_TYPES[0]
+        group = group_type("task failures", [http_exc, bug_exc])
+
+        sys.excepthook(type(group), group, group.__traceback__)
+        _wait_for_background_capture()
+
+        assert len(installed_sentry_hooks.captured) == 1
+        captured_group, _ = installed_sentry_hooks.captured[0]
+        assert _exception_group_leaves(captured_group) == [bug_exc]
+
+
+class TestResponseDecodeNoise:
+    """SDK-PYTHON-12E: a non-JSON upstream body is not an SDK defect."""
+
+    def test_unhandled_json_decode_error_is_filtered_and_chained(self, installed_sentry_hooks):
+        exc = _raise_in_sdk(
+            "core/sandbox/default/process.py",
+            "import json\njson.loads('<<<not-json>>>')",
+        )
+        assert isinstance(exc, json.JSONDecodeError)
+
+        sys.excepthook(type(exc), exc, exc.__traceback__)
+        _wait_for_background_capture()
+
+        assert installed_sentry_hooks.captured == []
+        assert installed_sentry_hooks.main_hook_calls == [(type(exc), exc, exc.__traceback__)]
+
+    def test_requests_style_json_decode_subclass_is_filtered(self, installed_sentry_hooks):
+        """``requests.exceptions.JSONDecodeError`` subclasses ``json.JSONDecodeError``."""
+        exc = _raise_in_sdk(
+            "core/authentication/clientcredentials.py",
+            "import json\n"
+            "class RequestsStyleJSONDecodeError(json.JSONDecodeError):\n"
+            "    pass\n"
+            "raise RequestsStyleJSONDecodeError('Expecting value', 'doc', 0)",
+        )
+        assert isinstance(exc, json.JSONDecodeError)
+        assert type(exc).__name__ == "RequestsStyleJSONDecodeError"
+
+        sys.excepthook(type(exc), exc, exc.__traceback__)
+        _wait_for_background_capture()
+
+        assert installed_sentry_hooks.captured == []
+        assert installed_sentry_hooks.main_hook_calls == [(type(exc), exc, exc.__traceback__)]
+
+    def test_plain_value_error_is_still_captured(self, installed_sentry_hooks):
+        """Anti-over-suppression: a bare ValueError (e.g. SDK-PYTHON-12C's invalid
+        enum) must stay reportable; only the JSONDecodeError subclass is noise."""
+        exc = _raise_in_sdk(
+            "core/client/models/model_runtime.py",
+            "raise ValueError(\"'' is not a valid ModelRuntimeGeneration\")",
+        )
+        assert not isinstance(exc, json.JSONDecodeError)
+
+        sys.excepthook(type(exc), exc, exc.__traceback__)
+        _wait_for_background_capture()
+
+        assert installed_sentry_hooks.captured == [(exc, "excepthook")]
+        assert installed_sentry_hooks.main_hook_calls == [(type(exc), exc, exc.__traceback__)]
+
+    @pytest.mark.skipif(
+        not sentry._EXCEPTION_GROUP_TYPES,
+        reason="Exception groups require Python 3.11 or the exceptiongroup backport",
+    )
+    def test_exception_group_drops_json_decode_leaf_but_keeps_sdk_bug(self, installed_sentry_hooks):
+        json_leaf = _raise_in_sdk(
+            "core/sandbox/default/filesystem.py",
+            "import json\njson.loads('<<<not-json>>>')",
+        )
+        sdk_bug = _raise_in_sdk("core/broken.py", "raise RuntimeError('sdk failure')")
+        group_type = sentry._EXCEPTION_GROUP_TYPES[0]
+        group = group_type("task failures", [json_leaf, sdk_bug])
+
+        sys.excepthook(type(group), group, group.__traceback__)
+        _wait_for_background_capture()
+
+        assert len(installed_sentry_hooks.captured) == 1
+        captured_group, mechanism = installed_sentry_hooks.captured[0]
+        assert mechanism == "excepthook"
+        assert _exception_group_leaves(captured_group) == [sdk_bug]
+        assert installed_sentry_hooks.main_hook_calls == [(type(group), group, group.__traceback__)]
+
+
+class TestUserCodeLauncherBoundary:
+    """The job launcher runs user-provided job code in-process; user job errors that
+    reach only the launcher SDK frame must not be attributed to the SDK.
+
+    Regression for SDK-PYTHON-11S (a user MCP ``ExceptionGroup`` surfaced through
+    ``BlJobWrapper.start``) and the related launcher misattribution class.
+    """
+
+    def _launcher_start(self):
+        namespace = _define_in_file(
+            _sdk_filename("core/jobs/__init__.py"),
+            "def start(fn):\n    fn()",
+        )
+        return namespace["start"]
+
+    def test_launcher_frame_is_not_an_sdk_origin_frame(self):
+        launcher = _sdk_filename("core/jobs/__init__.py")
+
+        assert sentry._is_sdk_origin_frame(launcher, "start") is False
+        # A different function in the same launcher file is still SDK-origin.
+        assert sentry._is_sdk_origin_frame(launcher, "get_arguments") is True
+        # Application code that merely shares the launcher function name is not SDK.
+        assert sentry._is_sdk_origin_frame("/blaxel/src/main.py", "start") is False
+
+    def test_user_job_error_through_launcher_is_not_sdk_origin(self):
+        start = self._launcher_start()
+
+        def user_job():
+            raise RuntimeError("user job failure")
+
+        error = None
+        try:
+            start(user_job)
+        except RuntimeError as exc:
+            error = exc
+
+        assert sentry._is_from_sdk(error) is False
+        assert sentry._should_capture_unhandled_exception(type(error), error) is False
+
+    def test_user_job_base_exception_through_launcher_is_not_captured(self, installed_sentry_hooks):
+        """A non-ignored ``BaseException`` from user job code escapes the launcher's
+        ``except Exception`` and reaches excepthook; it must not be reported."""
+        start = self._launcher_start()
+
+        class UserBaseError(BaseException):
+            pass
+
+        def user_job():
+            raise UserBaseError("user job base failure")
+
+        error = None
+        try:
+            start(user_job)
+        except UserBaseError as exc:
+            error = exc
+
+        sys.excepthook(type(error), error, error.__traceback__)
+        _wait_for_background_capture()
+
+        assert installed_sentry_hooks.captured == []
+        assert installed_sentry_hooks.main_hook_calls == [(type(error), error, error.__traceback__)]
+
+    @pytest.mark.skipif(
+        not sentry._EXCEPTION_GROUP_TYPES,
+        reason="Exception groups require Python 3.11 or the exceptiongroup backport",
+    )
+    def test_user_job_exception_group_through_launcher_is_filtered(self):
+        """SDK-PYTHON-11S: an MCP TaskGroup ``ExceptionGroup`` whose leaves are all
+        third-party, reaching only the launcher SDK frame, is not reportable."""
+        start = self._launcher_start()
+        group_type = sentry._EXCEPTION_GROUP_TYPES[0]
+
+        def user_job():
+            leaf = RuntimeError("MCP streamable_http connection failed")
+            raise group_type("unhandled errors in a TaskGroup (1 sub-exception)", [leaf])
+
+        error = None
+        try:
+            start(user_job)
+        except sentry._EXCEPTION_GROUP_TYPES as exc:
+            error = exc
+
+        assert sentry._is_from_sdk(error) is False
+        assert sentry._contains_sdk_exception(error) is False
+        assert sentry._filter_reportable_exception(error) is None
+
+    def test_genuine_sdk_failure_reached_through_launcher_is_still_captured(self):
+        """Anti-over-suppression: a real SDK frame below the launcher keeps origin."""
+        start = self._launcher_start()
+        sdk_namespace = _define_in_file(
+            _sdk_filename("core/sandbox/default/sandbox.py"),
+            "def create():\n    raise RuntimeError('genuine sdk failure')",
+        )
+
+        error = None
+        try:
+            start(sdk_namespace["create"])
+        except RuntimeError as exc:
+            error = exc
+
+        assert sentry._is_from_sdk(error) is True
+        assert sentry._should_capture_unhandled_exception(type(error), error) is True
+
+    def test_real_bl_job_wrapper_start_user_error_is_not_captured(
+        self, installed_sentry_hooks, monkeypatch
+    ):
+        """End-to-end through the real ``BlJobWrapper.start`` launcher."""
+        monkeypatch.setattr(bl_start_job, "get_arguments", lambda: {})
+
+        class UserBaseError(BaseException):
+            pass
+
+        def user_job():
+            raise UserBaseError("user job base failure")
+
+        error = None
+        try:
+            bl_start_job.start(user_job)
+        except BaseException as exc:
+            error = exc
+
+        assert type(error) is UserBaseError
+        sys.excepthook(type(error), error, error.__traceback__)
+        _wait_for_background_capture()
+
+        assert installed_sentry_hooks.captured == []
 
 
 class TestSentryDelivery:
@@ -876,6 +1241,51 @@ def request():
         assert "model not found" not in json.dumps(event)
 
 
+class TestNetworkErrorFiltering:
+    """Transport/network failures are environmental noise, not SDK defects."""
+
+    @pytest.mark.parametrize(
+        "error",
+        [
+            httpx.ConnectError("All connection attempts failed"),
+            httpx.ConnectTimeout("timed out"),
+            httpx.ReadTimeout("timed out"),
+            httpx.PoolTimeout("timed out"),
+            httpx.ReadError("connection reset by peer"),
+            httpx.WriteError("broken pipe"),
+            httpx.RemoteProtocolError("GOAWAY received"),
+            httpx.ProxyError("proxy refused"),
+            requests.exceptions.ConnectionError("Failed to resolve 'api.blaxel.ai'"),
+            requests.exceptions.ConnectTimeout("timed out"),
+            requests.exceptions.ReadTimeout("timed out"),
+            requests.exceptions.ProxyError("proxy refused"),
+        ],
+    )
+    def test_transport_failures_are_not_sdk_failures(self, error):
+        exc = _raise_in_file(
+            _sdk_filename("core/sandbox/default/network.py"),
+            "raise error",
+            {"error": error},
+        )
+        assert sentry._should_capture_unhandled_exception(type(exc), exc) is False
+
+    @pytest.mark.parametrize(
+        "error",
+        [
+            httpx.LocalProtocolError("malformed request built by the SDK"),
+            httpx.UnsupportedProtocol("unsupported scheme built by the SDK"),
+            requests.exceptions.HTTPError("500 Server Error"),
+        ],
+    )
+    def test_client_side_protocol_faults_are_still_sdk_failures(self, error):
+        exc = _raise_in_file(
+            _sdk_filename("core/broken.py"),
+            "raise error",
+            {"error": error},
+        )
+        assert sentry._should_capture_unhandled_exception(type(exc), exc) is True
+
+
 class TestIsOptionalDependencyError:
     """Cover the import-error classification used to suppress Sentry noise."""
 
@@ -913,6 +1323,39 @@ class TestIsOptionalDependencyError:
             "raise ModuleNotFoundError(\"No module named 'agents'\", name='agents')",
         )
         assert _is_optional_dependency_error(type(exc), exc) is True
+
+    def test_missing_dep_without_name_while_loading_integration_is_optional(self):
+        """Regression for SDK-PYTHON-C9: the missing module name is recovered from
+        the message when the ImportError carries no ``name`` attribute."""
+        exc = _raise_in_sdk(
+            "llamaindex/model.py",
+            "raise ModuleNotFoundError(\"No module named 'llama_index'\")",
+        )
+        assert getattr(exc, "name", None) is None
+        assert _is_optional_dependency_error(type(exc), exc) is True
+
+    def test_wrapped_import_error_without_name_while_loading_integration_is_optional(self):
+        exc = _raise_in_sdk(
+            "llamaindex/__init__.py",
+            "raise ImportError(\"No module named 'llama_index'\")",
+        )
+        assert _is_optional_dependency_error(type(exc), exc) is True
+
+    def test_missing_core_module_without_name_is_not_optional(self):
+        """A genuine core packaging bug must still reach Sentry even when the
+        import error drops its ``name`` (message is the only module hint)."""
+        exc = _raise_in_sdk(
+            "core/models/__init__.py",
+            "raise ModuleNotFoundError(\"No module named 'blaxel.core.missing'\")",
+        )
+        assert _is_optional_dependency_error(type(exc), exc) is False
+
+    def test_missing_dep_without_name_outside_integration_is_not_optional(self):
+        exc = _raise_in_sdk(
+            "core/models/__init__.py",
+            "raise ModuleNotFoundError(\"No module named 'llama_index'\")",
+        )
+        assert _is_optional_dependency_error(type(exc), exc) is False
 
     def test_similar_application_path_does_not_count_as_optional_integration(self):
         exc = _raise_in_file(
@@ -965,6 +1408,27 @@ class TestIsOptionalDependencyError:
         assert _is_optional_dependency_error(type(exc), exc) is False
 
 
+class TestMissingModuleName:
+    """Cover recovering the missing module name used by import-error filtering."""
+
+    def test_prefers_the_name_attribute(self):
+        exc = ModuleNotFoundError("No module named 'llama_index'", name="llama_index")
+        assert _missing_module_name(exc) == "llama_index"
+
+    def test_falls_back_to_the_message_when_name_is_missing(self):
+        exc = ModuleNotFoundError("No module named 'llama_index'")
+        assert getattr(exc, "name", None) is None
+        assert _missing_module_name(exc) == "llama_index"
+
+    def test_parses_a_dotted_submodule_from_the_message(self):
+        exc = ImportError("No module named 'llama_index.llms.openai'")
+        assert _missing_module_name(exc) == "llama_index.llms.openai"
+
+    def test_returns_empty_when_no_module_name_is_present(self):
+        exc = ImportError("cannot import name 'Foo' from 'bar'")
+        assert _missing_module_name(exc) == ""
+
+
 @pytest.mark.parametrize(
     ("workspace", "user"),
     [
@@ -981,3 +1445,35 @@ def test_event_user_is_the_workspace(monkeypatch, workspace, user):
     event = sentry._error_to_sentry_event(exc, "excepthook")
 
     assert event.get("user") == user
+
+
+class TestServerResponseErrorClassification:
+    """Typed Blaxel API errors are server responses the caller must handle, not SDK bugs."""
+
+    def test_unexpected_status_is_a_server_response(self):
+        assert _is_server_response_error(errors.UnexpectedStatus(403, b"forbidden", {})) is True
+
+    def test_conflict_and_rate_limit_are_server_responses(self):
+        assert _is_server_response_error(errors.ConflictError(409, b"", {})) is True
+        assert _is_server_response_error(errors.RateLimitError(429, b"", {})) is True
+
+    def test_legacy_response_error_is_a_server_response(self):
+        error = ResponseError(httpx.Response(403, content=b'{"error": "Forbidden"}'))
+        assert _is_server_response_error(error) is True
+
+    def test_base_blaxel_error_is_a_server_response(self):
+        assert _is_server_response_error(BlaxelError("boom", status=403)) is True
+
+    @pytest.mark.parametrize(
+        "exc",
+        [
+            KeyError("metadata"),
+            TypeError("bad type"),
+            AttributeError("missing attr"),
+            ValueError("bad value"),
+            RuntimeError("generic"),
+            httpx.ConnectError("connection refused"),
+        ],
+    )
+    def test_genuine_sdk_and_transport_failures_are_not_server_responses(self, exc):
+        assert _is_server_response_error(exc) is False
