@@ -67,6 +67,17 @@ _IGNORED_EXCEPTIONS = (
     CancelledError,  # Async task cancellation
 )
 
+# A JSONDecodeError means the SDK received a non-JSON body where JSON was
+# expected. Every SDK JSON parse decodes externally supplied data -- an HTTP
+# response body, an NDJSON stream chunk, or model output -- so an unparseable
+# payload reflects a malformed, empty, or truncated upstream response (a gateway
+# error page, a proxy timeout body, a severed stream), not a defect in SDK
+# logic. ``json.JSONDecodeError`` is a ``ValueError`` subclass, and
+# ``requests.exceptions.JSONDecodeError`` subclasses it in turn, so matching this
+# one type covers both the httpx and requests code paths without suppressing the
+# plain ``ValueError`` that a genuine SDK bug raises (e.g. an invalid enum value).
+_EXPECTED_RESPONSE_DECODE_EXCEPTIONS = (json.JSONDecodeError,)
+
 # httpx transport failures that reflect the network or the remote peer rather than
 # an SDK defect: a DNS/connection failure or drop (``NetworkError`` -> ``ConnectError``,
 # ``ReadError`` ...), a timeout (``TimeoutException`` -> ``ConnectTimeout`` ...), the
@@ -505,6 +516,8 @@ def _should_capture_unhandled_exception(exc_type, exc_value) -> bool:
     if _is_server_response_error(exc_value):
         return False
     if _is_network_error(exc_type):
+        return False
+    if issubclass(exc_type, _EXPECTED_RESPONSE_DECODE_EXCEPTIONS):
         return False
     return not _is_optional_dependency_error(exc_type, exc_value)
 
