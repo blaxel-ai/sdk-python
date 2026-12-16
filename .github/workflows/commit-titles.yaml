@@ -1,7 +1,8 @@
 name: Commit titles
 
 # release-please builds CHANGELOG.md and the next version from the commit
-# titles on main, and silently skips any it cannot parse. PRs are squash
+# titles on main, and silently skips any it cannot parse. style, test and ci
+# changes are left out of the changelog on purpose (release-please-config.json). PRs are squash
 # merged, so main gets the PR title, or the commit title when the PR has a
 # single commit. Both must read "type(scope): summary"
 # (https://www.conventionalcommits.org/).
@@ -28,14 +29,16 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           COMMITS: ${{ github.event.pull_request.commits }}
         run: |
-          pattern='^(feat|fix|perf|refactor|docs|test|build|ci|chore|style|revert)(\([a-zA-Z0-9_./, -]+\))?!?: .+'
+          # Types are case-insensitive, as in the Conventional Commits spec and the
+          # release-please parser; a scope is anything inside one pair of parens.
+          pattern='^(feat|fix|perf|refactor|docs|test|build|ci|chore|style|revert)(\([^()]+\))?!?: .+'
           bad=""
-          if ! grep -Eq "$pattern" <<< "$PR_TITLE"; then
+          if ! grep -Eiq "$pattern" <<< "$PR_TITLE"; then
             bad="PR title: $PR_TITLE"
           fi
           if [ "$COMMITS" = "1" ]; then
             commit_title=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/commits" --jq '.[0].commit.message' | head -n1)
-            if ! grep -Eq "$pattern" <<< "$commit_title"; then
+            if ! grep -Eiq "$pattern" <<< "$commit_title"; then
               bad="${bad:+$bad; }commit title (the squash title of a one-commit PR): $commit_title"
             fi
           fi
