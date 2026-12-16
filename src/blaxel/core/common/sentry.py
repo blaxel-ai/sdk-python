@@ -18,6 +18,7 @@ from urllib.parse import urlparse
 
 import httpx
 
+from ..errors import BlaxelError
 from .settings import settings
 
 try:
@@ -421,6 +422,15 @@ def _should_capture_unhandled_exception(exc_type, exc_value) -> bool:
     if not exc_type or exc_value is None or not _is_from_sdk(exc_value):
         return False
     if issubclass(exc_type, _IGNORED_EXCEPTIONS):
+        return False
+    if isinstance(exc_value, BlaxelError):
+        # A BlaxelError (ResponseError, GatewayError, RateLimitError, the
+        # resource *APIError wrappers, ...) is raised deliberately to surface a
+        # backend or API condition the caller is expected to handle -- a
+        # workload that is not running (WORKLOAD_UNAVAILABLE), a rate limit, a
+        # 4xx/5xx response. It is a documented part of the SDK's public API, not
+        # an SDK defect, so an unhandled one reaching a last-chance boundary is
+        # a caller omission rather than a bug to report.
         return False
     return not _is_optional_dependency_error(exc_type, exc_value)
 
