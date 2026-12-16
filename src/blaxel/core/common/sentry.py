@@ -17,6 +17,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 import httpx
+import requests
 
 from ..authentication.types import CredentialsError
 from ..errors import BlaxelError
@@ -59,6 +60,28 @@ _IGNORED_EXCEPTIONS = (
     KeyboardInterrupt,  # User interrupt (Ctrl+C)
     SystemExit,  # Program exit
     CancelledError,  # Async task cancellation
+)
+
+# httpx transport failures that reflect the network or the remote peer rather than
+# an SDK defect: a DNS/connection failure or drop (``NetworkError`` -> ``ConnectError``,
+# ``ReadError`` ...), a timeout (``TimeoutException`` -> ``ConnectTimeout`` ...), the
+# server breaking the protocol (``RemoteProtocolError``), or a proxy failure
+# (``ProxyError``). The SDK already treats these as transient and retryable
+# (``sandbox/transient_retry.py``); reporting the ones that still escape as
+# "Unhandled SDK exception" only produces environmental noise (SDK-PYTHON-13Z).
+# Client-side protocol faults (``LocalProtocolError``, ``UnsupportedProtocol``) are
+# deliberately excluded here so genuine SDK request-construction bugs are still
+# captured. The ``requests`` equivalents (``ConnectionError``, which covers proxy
+# and SSL failures, and ``Timeout``) come from the job runner and the
+# client-credentials token request, which use ``requests`` instead of httpx. Its
+# ``HTTPError`` (a server response) stays reportable.
+_NETWORK_ERROR_TYPES = (
+    httpx.TimeoutException,
+    httpx.NetworkError,
+    httpx.RemoteProtocolError,
+    httpx.ProxyError,
+    requests.exceptions.ConnectionError,
+    requests.exceptions.Timeout,
 )
 
 # User-configuration errors the SDK raises on purpose when credentials are
@@ -425,6 +448,11 @@ def _is_optional_dependency_error(exc_type, exc_value, seen: set[int] | None = N
     return False
 
 
+def _is_network_error(exc_type) -> bool:
+    """Whether the exception is a transport/network failure, not an SDK defect."""
+    return issubclass(exc_type, _NETWORK_ERROR_TYPES)
+
+
 def _is_server_response_error(exc_value: BaseException) -> bool:
     """Check whether the exception is a typed Blaxel API error, not an SDK defect.
 
@@ -451,6 +479,8 @@ def _should_capture_unhandled_exception(exc_type, exc_value) -> bool:
     ):
         return False
     if _is_server_response_error(exc_value):
+        return False
+    if _is_network_error(exc_type):
         return False
     return not _is_optional_dependency_error(exc_type, exc_value)
 
