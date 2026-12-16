@@ -21,6 +21,7 @@ import pytest
 
 import blaxel
 import blaxel.core.common.sentry as sentry
+from blaxel.core.authentication.types import CredentialsError
 from blaxel.core.client import Client, errors
 from blaxel.core.client.api.jobs.create_job_execution import _parse_response
 from blaxel.core.common.sentry import (
@@ -293,6 +294,35 @@ except errors.UnexpectedStatus as exc:
 
         assert installed_sentry_hooks.captured == [(exc, "excepthook")]
         assert installed_sentry_hooks.main_hook_calls == [(type(exc), exc, exc.__traceback__)]
+
+    def test_unhandled_credentials_error_is_not_captured(self, installed_sentry_hooks):
+        """Regression for SDK-PYTHON-146: a missing/revoked-credentials error is a
+        user configuration problem, not an SDK defect, so it must not reach Sentry
+        even though it is raised from SDK code and reaches the excepthook unhandled.
+        """
+        exc = _raise_in_file(
+            _sdk_filename("core/authentication/types.py"),
+            "raise CredentialsError('No Blaxel credentials found.')",
+            {"CredentialsError": CredentialsError},
+        )
+
+        sys.excepthook(type(exc), exc, exc.__traceback__)
+        _wait_for_background_capture()
+
+        assert installed_sentry_hooks.captured == []
+        assert installed_sentry_hooks.main_hook_calls == [(type(exc), exc, exc.__traceback__)]
+
+    def test_other_auth_failure_is_still_captured(self, installed_sentry_hooks):
+        """Only CredentialsError is skipped: a real fault in the auth code still reports."""
+        exc = _raise_in_sdk(
+            "core/authentication/clientcredentials.py",
+            "raise RuntimeError('unexpected token parsing failure')",
+        )
+
+        sys.excepthook(type(exc), exc, exc.__traceback__)
+        _wait_for_background_capture()
+
+        assert installed_sentry_hooks.captured == [(exc, "excepthook")]
 
     def test_actual_worker_thread_failure_is_captured_and_chained(self, installed_sentry_hooks):
         namespace = _define_in_file(
