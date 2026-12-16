@@ -21,6 +21,7 @@ import pytest
 
 import blaxel
 import blaxel.core.common.sentry as sentry
+from blaxel.core import BlaxelError, GatewayError
 from blaxel.core.client import Client, errors
 from blaxel.core.client.api.jobs.create_job_execution import _parse_response
 from blaxel.core.common.sentry import (
@@ -50,6 +51,22 @@ def _sdk_filename(relative_path: str) -> str:
 
 def _raise_in_sdk(relative_path: str, code: str) -> BaseException:
     return _raise_in_file(_sdk_filename(relative_path), code)
+
+
+def _gateway_error_in_sdk(code: str, status: int) -> BaseException:
+    """A ``GatewayError`` raised from an SDK frame, as a sandbox call would raise it."""
+    response = httpx.Response(
+        status,
+        headers={"x-blaxel-source": "platform", "x-blaxel-error-code": code},
+        content=json.dumps(
+            {"error": {"code": code, "status": status, "message": "the workload is not available"}}
+        ).encode(),
+    )
+    return _raise_in_file(
+        _sdk_filename("core/sandbox/default/process.py"),
+        "raise GatewayError(response)",
+        {"GatewayError": GatewayError, "response": response},
+    )
 
 
 def _exception_group_leaves(error: BaseException) -> list[BaseException]:
@@ -244,6 +261,33 @@ except errors.UnexpectedStatus as exc:
         _wait_for_background_capture()
 
         assert installed_sentry_hooks.captured == [(exc, "excepthook")]
+        assert installed_sentry_hooks.main_hook_calls == [(type(exc), exc, exc.__traceback__)]
+
+    def test_unhandled_gateway_error_is_not_captured(self, installed_sentry_hooks):
+        """Regression for SDK-PYTHON-148: a WORKLOAD_UNAVAILABLE GatewayError is a
+        caller-facing backend condition, not an SDK bug, even when left unhandled."""
+        exc = _gateway_error_in_sdk("WORKLOAD_UNAVAILABLE", 404)
+
+        sys.excepthook(type(exc), exc, exc.__traceback__)
+        _wait_for_background_capture()
+
+        assert isinstance(exc, GatewayError)
+        assert installed_sentry_hooks.captured == []
+        assert installed_sentry_hooks.main_hook_calls == [(type(exc), exc, exc.__traceback__)]
+
+    def test_unhandled_blaxel_api_error_is_not_captured(self, installed_sentry_hooks):
+        """Any deliberately raised BlaxelError is the SDK surfacing an API condition."""
+        exc = _raise_in_file(
+            _sdk_filename("core/sandbox/default/filesystem.py"),
+            "raise BlaxelError('resource not found', status=404, code='RESOURCE_NOT_FOUND')",
+            {"BlaxelError": BlaxelError},
+        )
+
+        sys.excepthook(type(exc), exc, exc.__traceback__)
+        _wait_for_background_capture()
+
+        assert isinstance(exc, BlaxelError)
+        assert installed_sentry_hooks.captured == []
         assert installed_sentry_hooks.main_hook_calls == [(type(exc), exc, exc.__traceback__)]
 
     def test_actual_worker_thread_failure_is_captured_and_chained(self, installed_sentry_hooks):
@@ -569,6 +613,25 @@ class BrokenFinalizer:
 
         assert installed_sentry_hooks.captured == []
         assert installed_sentry_hooks.thread_hook_calls == [args]
+
+    @pytest.mark.skipif(
+        not sentry._EXCEPTION_GROUP_TYPES,
+        reason="Exception groups require Python 3.11 or the exceptiongroup backport",
+    )
+    def test_exception_group_drops_api_error_leaves_but_keeps_sdk_bugs(
+        self, installed_sentry_hooks
+    ):
+        api_error = _gateway_error_in_sdk("WORKLOAD_UNAVAILABLE", 404)
+        sdk_bug = _raise_in_sdk("core/broken.py", "raise RuntimeError('real sdk failure')")
+        group_type = sentry._EXCEPTION_GROUP_TYPES[0]
+        group = group_type("task failures", [api_error, sdk_bug])
+
+        sys.excepthook(type(group), group, group.__traceback__)
+        _wait_for_background_capture()
+
+        assert len(installed_sentry_hooks.captured) == 1
+        captured_group, _ = installed_sentry_hooks.captured[0]
+        assert _exception_group_leaves(captured_group) == [sdk_bug]
 
 
 class TestSentryDelivery:
