@@ -1,0 +1,42 @@
+name: Release Please
+
+# Keeps a release PR open with the next version and CHANGELOG.md, built from
+# conventional commits on main. Merging that PR creates the vX.Y.Z tag and the
+# GitHub release. The tag push starts prod.yaml, which publishes to PyPI.
+#
+# The package version is not stored in the repo: prod.yaml reads it from the
+# tag, so release-please only writes CHANGELOG.md (release-type "simple").
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-please
+  cancel-in-progress: false
+
+jobs:
+  release-please:
+    if: github.repository == 'blaxel-ai/sdk-python'
+    runs-on: ubuntu-latest
+    steps:
+      # The org does not let GITHUB_TOKEN open PRs, and a tag pushed with
+      # GITHUB_TOKEN would not start prod.yaml. The app token does both.
+      - name: Create a GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@v3.4.0
+        with:
+          client-id: ${{ vars.PR_BOT_APP_CLIENT_ID }}
+          private-key: ${{ secrets.PR_BOT_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Run release-please
+        uses: googleapis/release-please-action@v5.0.2 # locked to 668c1de in actions.lock
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
