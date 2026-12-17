@@ -1,0 +1,6 @@
+# Tools the SDK definitions sync workflow and the codegen test run.
+# Regenerate the locked file after a change:
+#   uv pip compile .github/sdk-codegen-requirements.in --generate-hashes --python-version 3.12 --python-platform x86_64-unknown-linux-gnu -o .github/sdk-codegen-requirements.txt
+# Keep openapi-python-client in step with pyproject.toml.
+openapi-python-client==0.29.1
+ruff==0.17.7

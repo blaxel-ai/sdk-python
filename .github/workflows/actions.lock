@@ -16,6 +16,10 @@ workflows:
     '.github/workflows/test.yaml':
         - 'actions/checkout@v4.4.0'
         - 'astral-sh/setup-uv@v4.2.0'
+    '.github/workflows/update-sdk-definitions.yaml':
+        - 'actions/checkout@v4.4.0'
+        - 'astral-sh/setup-uv@v4.2.0'
+        - 'peter-evans/create-pull-request@v7.0.9'
 dependencies:
     'actions/checkout@v4.4.0':
         ref: 'v4.4.0'
@@ -37,3 +41,8 @@ dependencies:
         commit: 'sha1-668c1de704f17c706ec89857d41bc761a4835d9a'
         owner_id: 16785467
         repo_id: 262236530
+    'peter-evans/create-pull-request@v7.0.9':
+        ref: 'v7.0.9'
+        commit: 'sha1-84ae59a2cdc2258d6fa0732dd66352dddae2a412'
+        owner_id: 18365890
+        repo_id: 197176365
