@@ -351,3 +351,17 @@ def test_generated_raw_logs_call_returns_api_errors(status):
     assert error.error == "not here"
     output = get_process_identifier_logs_raw.sync("42", client=client, offset=0)
     assert output.payload.read() == b"out"
+
+
+@pytest.mark.parametrize("cls", FILESYSTEMS)
+@pytest.mark.asyncio
+async def test_read_stream_rejects_a_directory(cls, monkeypatch):
+    listing = {"name": "app", "path": "/app", "files": [], "subdirectories": []}
+    fs, _ = make(cls, monkeypatch, lambda r: httpx.Response(200, json=listing))
+    with pytest.raises(IsADirectoryError):
+        await collect(fs, "/app")
+
+    # A JSON file is a download: it carries Content-Disposition.
+    headers = {"content-type": "application/json", "content-disposition": "attachment"}
+    fs, _ = make(cls, monkeypatch, lambda r: httpx.Response(200, content=b"{}", headers=headers))
+    assert await collect(fs, "/app/a.json") == b"{}"

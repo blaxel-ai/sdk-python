@@ -20,7 +20,13 @@ from .._copy_no_overwrite import (
     _copy_timeout_error,
 )
 from ..client.models import Directory, FileRequest, SuccessResponse
-from ..output import RangeTrim, file_url_path, open_partial_file, range_request_header
+from ..output import (
+    RangeTrim,
+    file_url_path,
+    is_directory_listing,
+    open_partial_file,
+    range_request_header,
+)
 from ..read_tree import _tree_directory, _tree_request
 from ..transient_retry import retry_on_transient_reset
 from ..types import (
@@ -327,6 +333,7 @@ class SyncSandboxFileSystem(SyncSandboxAction):
             ResponseError: When the file does not exist, or with status 416
                 when ``offset`` is past the end of the file.
             ValueError: For a negative offset or length.
+            IsADirectoryError: When ``path`` is a directory.
 
         Example:
             ```python
@@ -346,6 +353,8 @@ class SyncSandboxFileSystem(SyncSandboxAction):
                 if not response.is_success:
                     response.read()
                     self.handle_response_error(response)
+                if is_directory_listing(response):
+                    raise IsADirectoryError(f"Cannot stream {path}: it is a directory, not a file")
                 trim = RangeTrim(offset, length, response.status_code)
                 for chunk in response.iter_bytes():
                     piece = trim(chunk)

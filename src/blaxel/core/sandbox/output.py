@@ -142,3 +142,15 @@ class RangeTrim:
             chunk = chunk[: self.remaining]
             self.remaining -= len(chunk)
         return chunk
+
+
+def is_directory_listing(response: httpx.Response) -> bool:
+    """A directory answers a file read with its JSON listing, whatever Accept asks.
+
+    A file download always carries Content-Disposition; a listing never does.
+    """
+    return (
+        response.status_code == 200
+        and "content-disposition" not in response.headers
+        and response.headers.get("content-type", "").startswith("application/json")
+    )
