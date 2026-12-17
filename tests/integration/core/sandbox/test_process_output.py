@@ -15,6 +15,9 @@ EXPECTED = "".join(f"{i:099d}\n" for i in range(LINES))
 @pytest.mark.asyncio(loop_scope="class")
 class TestProcessOutput:
     sandbox: SandboxInstance
+    # False on a sandbox image older than GET /process/{id}/logs/raw: the SDK
+    # then falls back to the last 64 KB the process response inlines.
+    serves_ranges: bool
 
     @pytest_asyncio.fixture(autouse=True, scope="class", loop_scope="class")
     async def setup_sandbox(self, request):
@@ -26,6 +29,16 @@ class TestProcessOutput:
                 "labels": default_labels,
             }
         )
+        probe = await request.cls.sandbox.process.exec(
+            {"command": "echo probe", "wait_for_completion": True}
+        )
+        try:
+            await request.cls.sandbox.process.read_output(probe.pid)
+            request.cls.serves_ranges = True
+        except Exception as error:
+            if "needs a newer sandbox API" not in str(error):
+                raise
+            request.cls.serves_ranges = False
         yield
         try:
             await self.sandbox.delete()
@@ -35,6 +48,11 @@ class TestProcessOutput:
     async def test_wait_returns_the_whole_stdout(self):
         started = await self.sandbox.process.exec({"command": COMMAND})
         done = await self.sandbox.process.wait(started.pid)
+        if not self.serves_ranges:
+            # Older image: wait() keeps the inlined tail instead of failing.
+            assert 0 < len(done.stdout) < len(EXPECTED)
+            assert EXPECTED.endswith(done.stdout)
+            return
         assert len(done.stdout) == len(EXPECTED)
         assert done.stdout == EXPECTED
 
@@ -43,6 +61,8 @@ class TestProcessOutput:
         assert result.stdout == EXPECTED
 
     async def test_read_output_in_pieces(self):
+        if not self.serves_ranges:
+            pytest.skip("this sandbox image predates GET /process/{id}/logs/raw")
         result = await self.sandbox.process.exec({"command": COMMAND, "wait_for_completion": True})
         chunks = []
         offset = 0
