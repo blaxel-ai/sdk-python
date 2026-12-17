@@ -1,5 +1,4 @@
 import asyncio
-import os
 import time
 
 import pytest
@@ -16,7 +15,7 @@ from tests.helpers import (
     wait_for_sandbox_deletion,
 )
 
-default_region = "us-was-1" if os.environ.get("BL_ENV") != "dev" else "eu-dub-1"
+default_region = "us-was-1"
 
 
 class TestDriveOperations:
