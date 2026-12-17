@@ -1,7 +1,10 @@
-"""Process output ranges, shared by the async and sync sandbox process clients."""
+"""Process output ranges and file range reads, shared by the async and sync sandbox clients."""
 
+import os
 from dataclasses import dataclass
-from typing import Literal
+from pathlib import Path
+from typing import BinaryIO, Literal
+from urllib.parse import quote
 
 import httpx
 
@@ -93,3 +96,49 @@ def range_request_header(offset: int | None, length: int | None) -> dict[str, st
     start = offset or 0
     end = "" if length is None else str(start + length - 1)
     return {"Range": f"bytes={start}-{end}"}
+
+
+def file_url_path(path: str) -> str:
+    """A sandbox file path as a URL path: ``#``, ``?`` and ``%`` stay part of the name."""
+    return "/filesystem/" + quote(path, safe="/")
+
+
+def open_partial_file(path: Path) -> BinaryIO:
+    """Create a download's temporary file readable by its owner only.
+
+    The final mode is applied once the download is complete, so a private
+    file is never readable by others while it is being written.
+    """
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    return os.fdopen(fd, "wb")
+
+
+class RangeTrim:
+    """Cuts a response down to the byte range a file read asked for.
+
+    A sandbox answers a Range request with 206 and just those bytes. A server
+    or proxy that ignores the header answers 200 with the whole file: skip to
+    ``offset`` and stop after ``length`` bytes locally, so a resumed read never
+    appends the file again from its start.
+    """
+
+    def __init__(self, offset: int | None, length: int | None, status_code: int):
+        whole_file = status_code != 206
+        self.skip = (offset or 0) if whole_file else 0
+        self.remaining = length if whole_file else None
+
+    @property
+    def done(self) -> bool:
+        return self.remaining == 0
+
+    def __call__(self, chunk: bytes) -> bytes:
+        if self.skip:
+            if len(chunk) <= self.skip:
+                self.skip -= len(chunk)
+                return b""
+            chunk = chunk[self.skip :]
+            self.skip = 0
+        if self.remaining is not None:
+            chunk = chunk[: self.remaining]
+            self.remaining -= len(chunk)
+        return chunk

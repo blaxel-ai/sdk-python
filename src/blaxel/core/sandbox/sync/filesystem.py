@@ -20,7 +20,7 @@ from .._copy_no_overwrite import (
     _copy_timeout_error,
 )
 from ..client.models import Directory, FileRequest, SuccessResponse
-from ..output import range_request_header
+from ..output import RangeTrim, file_url_path, open_partial_file, range_request_header
 from ..read_tree import _tree_directory, _tree_request
 from ..transient_retry import retry_on_transient_reset
 from ..types import (
@@ -338,20 +338,21 @@ class SyncSandboxFileSystem(SyncSandboxAction):
         range_header = range_request_header(offset, length)
         if length == 0:
             return
-        path = self.format_path(path)
-        url = f"{self.url}/filesystem/{path}"
-        headers = {
-            **settings.headers,
-            **self.sandbox_config.headers,
-            "Accept": "application/octet-stream",
-            **range_header,
-        }
+        # The client carries the auth headers, and none when the URL is forced.
+        url = file_url_path(self.format_path(path))
+        headers = {"Accept": "application/octet-stream", **range_header}
         with self.get_client() as client_instance:
             with client_instance.stream("GET", url, headers=headers) as response:
-                if response.status_code >= 400:
+                if not response.is_success:
                     response.read()
                     self.handle_response_error(response)
-                yield from response.iter_bytes()
+                trim = RangeTrim(offset, length, response.status_code)
+                for chunk in response.iter_bytes():
+                    piece = trim(chunk)
+                    if piece:
+                        yield piece
+                    if trim.done:
+                        return
 
     def download(self, src: str, destination_path: str, mode: int = 0o644) -> None:
         """Download a file from the sandbox to the local filesystem.
@@ -371,7 +372,7 @@ class SyncSandboxFileSystem(SyncSandboxAction):
         local_path = Path(destination_path)
         partial = local_path.with_name(f"{local_path.name}.{uuid.uuid4().hex}.part")
         try:
-            with open(partial, "wb") as local_file:
+            with open_partial_file(partial) as local_file:
                 for chunk in self.read_stream(src):
                     local_file.write(chunk)
             partial.chmod(mode)

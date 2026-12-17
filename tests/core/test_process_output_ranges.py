@@ -1,12 +1,19 @@
 """Whole process output past 64 KB, output ranges and streamed file reads."""
 
+import os
+import stat
+
 import httpx
 import pytest
 
 from blaxel.core.client.models import Metadata, Sandbox, SandboxSpec
+from blaxel.core.common.settings import settings
+from blaxel.core.sandbox.client.api.process import get_process_identifier_logs_raw
+from blaxel.core.sandbox.client.client import Client
+from blaxel.core.sandbox.client.models import ErrorResponse
 from blaxel.core.sandbox.default.filesystem import SandboxFileSystem
 from blaxel.core.sandbox.default.process import SandboxProcess
-from blaxel.core.sandbox.output import TRUNCATION_MARKER
+from blaxel.core.sandbox.output import TRUNCATION_MARKER, RangeTrim
 from blaxel.core.sandbox.sync.filesystem import SyncSandboxFileSystem
 from blaxel.core.sandbox.sync.process import SyncSandboxProcess
 from blaxel.core.sandbox.types import SandboxConfiguration
@@ -237,3 +244,110 @@ async def test_download_streams_to_disk_and_leaves_nothing_on_failure(cls, monke
         await call(fs, "download", "/app/out.bin", str(destination))
     assert [p.name for p in tmp_path.iterdir()] == ["out.bin"]
     assert destination.read_bytes() == b"0123456789"
+
+
+@pytest.mark.parametrize("cls", FILESYSTEMS)
+@pytest.mark.asyncio
+async def test_read_stream_cuts_an_ignored_range_down_locally(cls, monkeypatch):
+    # A server or proxy that ignores Range answers 200 with the whole file.
+    fs, _ = make(cls, monkeypatch, lambda r: httpx.Response(200, content=b"0123456789"))
+    assert await collect(fs, "/app/out.bin", offset=2, length=4) == b"2345"
+    assert await collect(fs, "/app/out.bin", offset=7) == b"789"
+
+
+def test_range_trim_across_chunks():
+    trim = RangeTrim(offset=3, length=5, status_code=200)
+    pieces = [trim(chunk) for chunk in (b"01", b"2345", b"6789")]
+    assert b"".join(pieces) == b"34567"
+    assert trim.done
+    assert RangeTrim(offset=3, length=5, status_code=206)(b"34567") == b"34567"
+
+
+@pytest.mark.parametrize("cls", FILESYSTEMS)
+@pytest.mark.asyncio
+async def test_read_stream_keeps_reserved_characters_in_the_name(cls, monkeypatch):
+    def route(request):
+        assert request.url.query == b""
+        assert request.url.raw_path == b"/filesystem//tmp/report%23final%3F%25.txt"
+        return httpx.Response(200, content=b"final")
+
+    fs, _ = make(cls, monkeypatch, route)
+    assert await collect(fs, "/tmp/report#final?%.txt") == b"final"
+
+
+@pytest.mark.parametrize("cls", FILESYSTEMS)
+@pytest.mark.asyncio
+async def test_download_keeps_the_destination_on_a_redirect(cls, monkeypatch, tmp_path):
+    destination = tmp_path / "report.txt"
+    destination.write_bytes(b"previous")
+    fs, _ = make(cls, monkeypatch, lambda r: httpx.Response(307, headers={"location": "/x"}))
+    with pytest.raises(Exception):
+        await call(fs, "download", "/app/report.txt", str(destination))
+    assert destination.read_bytes() == b"previous"
+    assert [p.name for p in tmp_path.iterdir()] == ["report.txt"]
+
+
+@pytest.mark.parametrize("cls", FILESYSTEMS)
+@pytest.mark.asyncio
+async def test_read_stream_leaves_auth_headers_to_the_client(cls, monkeypatch):
+    # With a forced URL the client sends no platform credentials: the read
+    # must not add them back.
+    monkeypatch.setattr(
+        type(settings), "headers", property(lambda self: {"X-Blaxel-Authorization": "secret"})
+    )
+
+    def route(request):
+        assert "x-blaxel-authorization" not in request.headers
+        return httpx.Response(200, content=b"ok")
+
+    fs, _ = make(cls, monkeypatch, route)
+    assert await collect(fs, "/app/out.bin") == b"ok"
+
+
+@pytest.mark.parametrize("cls", FILESYSTEMS)
+@pytest.mark.asyncio
+async def test_download_is_private_until_complete(cls, monkeypatch, tmp_path):
+    destination = tmp_path / "secret.bin"
+    modes = []
+
+    def partial_mode():
+        (partial,) = [p for p in tmp_path.iterdir() if p.name.endswith(".part")]
+        modes.append(stat.S_IMODE(partial.stat().st_mode))
+
+    if cls is SandboxFileSystem:
+
+        async def read_stream(path, offset=None, length=None):
+            partial_mode()
+            yield b"data"
+    else:
+
+        def read_stream(path, offset=None, length=None):
+            partial_mode()
+            yield b"data"
+
+    fs, _ = make(cls, monkeypatch, lambda r: None)
+    monkeypatch.setattr(fs, "read_stream", read_stream)
+    old_umask = os.umask(0o022)
+    try:
+        await call(fs, "download", "/app/secret.bin", str(destination), mode=0o640)
+    finally:
+        os.umask(old_umask)
+    assert modes == [0o600]
+    assert stat.S_IMODE(destination.stat().st_mode) == 0o640
+
+
+@pytest.mark.parametrize("status", [400, 404, 416])
+def test_generated_raw_logs_call_returns_api_errors(status):
+    def respond(request):
+        if request.url.params.get("offset") == "0":
+            return httpx.Response(200, content=b"out")
+        return httpx.Response(status, json={"error": "not here"})
+
+    client = Client(
+        base_url="http://localhost", httpx_args={"transport": httpx.MockTransport(respond)}
+    )
+    error = get_process_identifier_logs_raw.sync("42", client=client, offset=1)
+    assert isinstance(error, ErrorResponse)
+    assert error.error == "not here"
+    output = get_process_identifier_logs_raw.sync("42", client=client, offset=0)
+    assert output.payload.read() == b"out"

@@ -19,7 +19,7 @@ from .._copy_no_overwrite import (
     _copy_timeout_error,
 )
 from ..client.models import Directory, FileRequest, SuccessResponse
-from ..output import range_request_header
+from ..output import RangeTrim, file_url_path, open_partial_file, range_request_header
 from ..read_tree import _tree_directory, _tree_request
 from ..transient_retry import retry_on_transient_reset_async
 from ..types import (
@@ -393,20 +393,20 @@ class SandboxFileSystem(SandboxAction):
         range_header = range_request_header(offset, length)
         if length == 0:
             return
-        path = self.format_path(path)
-        url = f"{self.url}/filesystem/{path}"
-        headers = {
-            **settings.headers,
-            **self.sandbox_config.headers,
-            "Accept": "application/octet-stream",
-            **range_header,
-        }
+        # The client carries the auth headers, and none when the URL is forced.
+        url = file_url_path(self.format_path(path))
+        headers = {"Accept": "application/octet-stream", **range_header}
         async with self.get_client().stream("GET", url, headers=headers) as response:
-            if response.status_code >= 400:
+            if not response.is_success:
                 await response.aread()
                 self.handle_response_error(response)
+            trim = RangeTrim(offset, length, response.status_code)
             async for chunk in response.aiter_bytes():
-                yield chunk
+                piece = trim(chunk)
+                if piece:
+                    yield piece
+                if trim.done:
+                    return
 
     async def download(self, src: str, destination_path: str, mode: int = 0o644) -> None:
         """Download a file from the sandbox to the local filesystem.
@@ -426,7 +426,7 @@ class SandboxFileSystem(SandboxAction):
         local_path = Path(destination_path)
         partial = local_path.with_name(f"{local_path.name}.{uuid.uuid4().hex}.part")
         try:
-            with open(partial, "wb") as local_file:
+            with open_partial_file(partial) as local_file:
                 async for chunk in self.read_stream(src):
                     local_file.write(chunk)
             partial.chmod(mode)
