@@ -37,6 +37,7 @@ from .default import (
 )
 from .drive_setup import SandboxDriveSetupError
 from .names import SANDBOX_NAME_MAX_LENGTH, is_valid_sandbox_name, sanitize_sandbox_name
+from .output import ProcessOutputRange
 from .sync import (
     SyncCodeInterpreter,
     SyncSandboxCodegen,
@@ -122,6 +123,7 @@ __all__ = [
     "DriveUnmountResponse",
     "ProcessRequestWithLog",
     "ProcessResponseWithLog",
+    "ProcessOutputRange",
     "ApplyEditRequest",
     "ApplyEditResponse",
     "RerankingResponse",

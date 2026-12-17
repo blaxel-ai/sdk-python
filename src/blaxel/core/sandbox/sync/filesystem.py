@@ -1,11 +1,13 @@
 import io
 import json
 import logging
+import os
 import shlex
 import socket
 import threading
+import uuid
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Union
+from typing import Any, Callable, Dict, Iterator, List, Union
 
 import httpx
 
@@ -18,6 +20,7 @@ from .._copy_no_overwrite import (
     _copy_timeout_error,
 )
 from ..client.models import Directory, FileRequest, SuccessResponse
+from ..output import range_request_header
 from ..read_tree import _tree_directory, _tree_request
 from ..transient_retry import retry_on_transient_reset
 from ..types import (
@@ -303,11 +306,59 @@ class SyncSandboxFileSystem(SyncSandboxAction):
 
         return retry_on_transient_reset(read_once)
 
+    def read_stream(
+        self, path: str, offset: int | None = None, length: int | None = None
+    ) -> Iterator[bytes]:
+        """Read a file, or a byte range of it, as chunks of bytes.
+
+        The chunks arrive as the sandbox sends them, so the file is never held
+        in memory whole. Not retried: a dropped connection raises while
+        iterating, and the caller can resume at the offset it reached.
+
+        Args:
+            path: The path in the sandbox to read from.
+            offset: First byte to read; default 0.
+            length: Most bytes to read; default to the end of the file.
+
+        Yields:
+            The content, chunk by chunk.
+
+        Raises:
+            ResponseError: When the file does not exist, or with status 416
+                when ``offset`` is past the end of the file.
+            ValueError: For a negative offset or length.
+
+        Example:
+            ```python
+            with open("output.jsonl", "wb") as local:
+                for chunk in sandbox.fs.read_stream("/app/output.jsonl"):
+                    local.write(chunk)
+            ```
+        """
+        range_header = range_request_header(offset, length)
+        if length == 0:
+            return
+        path = self.format_path(path)
+        url = f"{self.url}/filesystem/{path}"
+        headers = {
+            **settings.headers,
+            **self.sandbox_config.headers,
+            "Accept": "application/octet-stream",
+            **range_header,
+        }
+        with self.get_client() as client_instance:
+            with client_instance.stream("GET", url, headers=headers) as response:
+                if response.status_code >= 400:
+                    response.read()
+                    self.handle_response_error(response)
+                yield from response.iter_bytes()
+
     def download(self, src: str, destination_path: str, mode: int = 0o644) -> None:
         """Download a file from the sandbox to the local filesystem.
 
-        The whole file is read into memory, then written locally, replacing
-        any existing local file.
+        The file is streamed to disk, never held in memory whole, into a
+        temporary file next to the destination that replaces any existing
+        local file only once the download is complete.
 
         Args:
             src: The path in the sandbox to download from.
@@ -317,10 +368,17 @@ class SyncSandboxFileSystem(SyncSandboxAction):
         Raises:
             ResponseError: When the file cannot be read from the sandbox.
         """
-        content = self.read_binary(src)
         local_path = Path(destination_path)
-        local_path.write_bytes(content)
-        local_path.chmod(mode)
+        partial = local_path.with_name(f"{local_path.name}.{uuid.uuid4().hex}.part")
+        try:
+            with open(partial, "wb") as local_file:
+                for chunk in self.read_stream(src):
+                    local_file.write(chunk)
+            partial.chmod(mode)
+            os.replace(partial, local_path)
+        except BaseException:
+            partial.unlink(missing_ok=True)
+            raise
 
     def rm(self, path: str, recursive: bool = False) -> SuccessResponse:
         """Delete a file or directory.
