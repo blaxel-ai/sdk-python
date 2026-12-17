@@ -34,12 +34,11 @@ class CopyRequest:
 
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
-        field_dict.update(
-            {
-                "destination": destination,
-                "source": source,
-            }
-        )
+        field_dict.update({})
+        if destination is not UNSET:
+            field_dict["destination"] = destination
+        if source is not UNSET:
+            field_dict["source"] = source
         if no_overwrite is not UNSET:
             field_dict["noOverwrite"] = no_overwrite
 
@@ -50,9 +49,9 @@ class CopyRequest:
         if not src_dict:
             return None
         d = dict(src_dict)
-        destination = d.pop("destination")
+        destination = d.pop("destination", UNSET)
 
-        source = d.pop("source")
+        source = d.pop("source", UNSET)
 
         no_overwrite = d.pop("noOverwrite", d.pop("no_overwrite", UNSET))
 

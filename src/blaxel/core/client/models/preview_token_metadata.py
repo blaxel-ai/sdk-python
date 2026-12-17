@@ -43,11 +43,9 @@ class PreviewTokenMetadata:
 
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
-        field_dict.update(
-            {
-                "name": name,
-            }
-        )
+        field_dict.update({})
+        if name is not UNSET:
+            field_dict["name"] = name
         if preview_name is not UNSET:
             field_dict["previewName"] = preview_name
         if resource_name is not UNSET:
@@ -64,7 +62,7 @@ class PreviewTokenMetadata:
         if not src_dict:
             return None
         d = dict(src_dict)
-        name = d.pop("name")
+        name = d.pop("name", UNSET)
 
         preview_name = d.pop("previewName", d.pop("preview_name", UNSET))
 

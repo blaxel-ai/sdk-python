@@ -46,12 +46,11 @@ class DriveMountRequest:
 
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
-        field_dict.update(
-            {
-                "driveName": drive_name,
-                "mountPath": mount_path,
-            }
-        )
+        field_dict.update({})
+        if drive_name is not UNSET:
+            field_dict["driveName"] = drive_name
+        if mount_path is not UNSET:
+            field_dict["mountPath"] = mount_path
         if drive_path is not UNSET:
             field_dict["drivePath"] = drive_path
         if gid_map is not UNSET:
@@ -68,9 +67,9 @@ class DriveMountRequest:
         if not src_dict:
             return None
         d = dict(src_dict)
-        drive_name = d.pop("driveName") if "driveName" in d else d.pop("drive_name")
+        drive_name = d.pop("driveName", d.pop("drive_name", UNSET))
 
-        mount_path = d.pop("mountPath") if "mountPath" in d else d.pop("mount_path")
+        mount_path = d.pop("mountPath", d.pop("mount_path", UNSET))
 
         drive_path = d.pop("drivePath", d.pop("drive_path", UNSET))
 

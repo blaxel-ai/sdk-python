@@ -31,23 +31,23 @@ class ListImagesResponse200:
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
-        data = []
-        for data_item_data in self.data:
-            if type(data_item_data) is dict:
-                data_item = data_item_data
-            else:
-                data_item = data_item_data.to_dict()
-            data.append(data_item)
+        data: Any = UNSET
+        if self.data is not None and not isinstance(self.data, Unset):
+            data = []
+            for data_item_data in self.data:
+                if type(data_item_data) is dict:
+                    data_item = data_item_data
+                else:
+                    data_item = data_item_data.to_dict()
+                data.append(data_item)
 
         meta = self.meta.to_dict() if not isinstance(self.meta, Unset) else UNSET
 
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
-        field_dict.update(
-            {
-                "data": data,
-            }
-        )
+        field_dict.update({})
+        if data is not UNSET:
+            field_dict["data"] = data
         if meta is not UNSET:
             field_dict["meta"] = meta
 
@@ -63,8 +63,8 @@ class ListImagesResponse200:
             return None
         d = {"data": _data, "meta": _meta}
         data = []
-        _data = d.pop("data")
-        for data_item_data in _data:
+        _data = d.pop("data", UNSET)
+        for data_item_data in _data or []:
             data_item = ImageSummary.from_dict(data_item_data)
 
             data.append(data_item)

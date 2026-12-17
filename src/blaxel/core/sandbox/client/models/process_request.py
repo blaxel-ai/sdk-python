@@ -94,11 +94,9 @@ class ProcessRequest:
 
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
-        field_dict.update(
-            {
-                "command": command,
-            }
-        )
+        field_dict.update({})
+        if command is not UNSET:
+            field_dict["command"] = command
         if env is not UNSET:
             field_dict["env"] = env
         if keep_alive is not UNSET:
@@ -133,7 +131,7 @@ class ProcessRequest:
         if not src_dict:
             return None
         d = dict(src_dict)
-        command = d.pop("command")
+        command = d.pop("command", UNSET)
 
         _env = d.pop("env", UNSET)
         env: ProcessRequestEnv | Unset

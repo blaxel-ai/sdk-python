@@ -43,7 +43,9 @@ class QuiesceStatus:
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
-        state = self.state.value
+        state: Any = UNSET
+        if self.state is not None and not isinstance(self.state, Unset):
+            state = self.state.value
 
         export: dict[str, Any] | Unset = UNSET
         if self.export and not isinstance(self.export, Unset) and not isinstance(self.export, dict):
@@ -73,11 +75,9 @@ class QuiesceStatus:
 
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
-        field_dict.update(
-            {
-                "state": state,
-            }
-        )
+        field_dict.update({})
+        if state is not UNSET:
+            field_dict["state"] = state
         if export is not UNSET:
             field_dict["export"] = export
         if read_only_root is not UNSET:
@@ -101,7 +101,12 @@ class QuiesceStatus:
         if not src_dict:
             return None
         d = dict(src_dict)
-        state = ArchiveQuiesceState(d.pop("state"))
+        _state = d.pop("state", UNSET)
+        state: ArchiveQuiesceState | Unset
+        if isinstance(_state, Unset) or _state == "":
+            state = UNSET
+        else:
+            state = ArchiveQuiesceState(_state)
 
         _export = d.pop("export", UNSET)
         export: ExportProgress | Unset

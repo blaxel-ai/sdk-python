@@ -6,6 +6,8 @@ from typing import Any, TypeVar
 from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 
+from ..types import UNSET
+
 T = TypeVar("T", bound="UpdateWorkspaceUserRoleBody")
 
 
@@ -24,11 +26,9 @@ class UpdateWorkspaceUserRoleBody:
 
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
-        field_dict.update(
-            {
-                "role": role,
-            }
-        )
+        field_dict.update({})
+        if role is not UNSET:
+            field_dict["role"] = role
 
         return field_dict
 
@@ -37,7 +37,7 @@ class UpdateWorkspaceUserRoleBody:
         if not src_dict:
             return None
         d = dict(src_dict)
-        role = d.pop("role")
+        role = d.pop("role", UNSET)
 
         update_workspace_user_role_body = cls(
             role=role,

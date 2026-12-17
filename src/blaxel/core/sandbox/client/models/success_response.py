@@ -30,11 +30,9 @@ class SuccessResponse:
 
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
-        field_dict.update(
-            {
-                "message": message,
-            }
-        )
+        field_dict.update({})
+        if message is not UNSET:
+            field_dict["message"] = message
         if path is not UNSET:
             field_dict["path"] = path
 
@@ -45,7 +43,7 @@ class SuccessResponse:
         if not src_dict:
             return None
         d = dict(src_dict)
-        message = d.pop("message")
+        message = d.pop("message", UNSET)
 
         path = d.pop("path", UNSET)
 

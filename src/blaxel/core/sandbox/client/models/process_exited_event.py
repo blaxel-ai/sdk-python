@@ -46,7 +46,9 @@ class ProcessExitedEvent:
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
-        type_ = self.type_.value
+        type_: Any = UNSET
+        if self.type_ is not None and not isinstance(self.type_, Unset):
+            type_ = self.type_.value
 
         pid = self.pid
 
@@ -56,7 +58,9 @@ class ProcessExitedEvent:
 
         exit_code = self.exit_code
 
-        status = self.status.value
+        status: Any = UNSET
+        if self.status is not None and not isinstance(self.status, Unset):
+            status = self.status.value
 
         started_at = self.started_at
 
@@ -71,17 +75,25 @@ class ProcessExitedEvent:
         field_dict.update(self.additional_properties)
         field_dict.update(
             {
-                "type": type_,
-                "pid": pid,
-                "name": name,
-                "command": command,
-                "exitCode": exit_code,
-                "status": status,
-                "startedAt": started_at,
                 "completedAt": completed_at,
-                "timestamp": timestamp,
             }
         )
+        if type_ is not UNSET:
+            field_dict["type"] = type_
+        if pid is not UNSET:
+            field_dict["pid"] = pid
+        if name is not UNSET:
+            field_dict["name"] = name
+        if command is not UNSET:
+            field_dict["command"] = command
+        if exit_code is not UNSET:
+            field_dict["exitCode"] = exit_code
+        if status is not UNSET:
+            field_dict["status"] = status
+        if started_at is not UNSET:
+            field_dict["startedAt"] = started_at
+        if timestamp is not UNSET:
+            field_dict["timestamp"] = timestamp
         if sandbox is not UNSET:
             field_dict["sandbox"] = sandbox
 
@@ -92,19 +104,29 @@ class ProcessExitedEvent:
         if not src_dict:
             return None
         d = dict(src_dict)
-        type_ = ProcessExitedEventType(d.pop("type") if "type" in d else d.pop("type_"))
+        _type_ = d.pop("type", d.pop("type_", UNSET))
+        type_: ProcessExitedEventType | Unset
+        if isinstance(_type_, Unset) or _type_ == "":
+            type_ = UNSET
+        else:
+            type_ = ProcessExitedEventType(_type_)
 
-        pid = d.pop("pid")
+        pid = d.pop("pid", UNSET)
 
-        name = d.pop("name")
+        name = d.pop("name", UNSET)
 
-        command = d.pop("command")
+        command = d.pop("command", UNSET)
 
-        exit_code = d.pop("exitCode") if "exitCode" in d else d.pop("exit_code")
+        exit_code = d.pop("exitCode", d.pop("exit_code", UNSET))
 
-        status = ProcessExitedEventStatus(d.pop("status"))
+        _status = d.pop("status", UNSET)
+        status: ProcessExitedEventStatus | Unset
+        if isinstance(_status, Unset) or _status == "":
+            status = UNSET
+        else:
+            status = ProcessExitedEventStatus(_status)
 
-        started_at = d.pop("startedAt") if "startedAt" in d else d.pop("started_at")
+        started_at = d.pop("startedAt", d.pop("started_at", UNSET))
 
         def _parse_completed_at(data: object) -> None | str:
             if data is None:
@@ -115,7 +137,7 @@ class ProcessExitedEvent:
             d.pop("completedAt") if "completedAt" in d else d.pop("completed_at")
         )
 
-        timestamp = d.pop("timestamp")
+        timestamp = d.pop("timestamp", UNSET)
 
         sandbox = d.pop("sandbox", UNSET)
 

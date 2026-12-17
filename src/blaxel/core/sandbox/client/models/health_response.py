@@ -6,6 +6,8 @@ from typing import TYPE_CHECKING, Any, TypeVar
 from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 
+from ..types import UNSET, Unset
+
 if TYPE_CHECKING:
     from ..models.upgrade_status import UpgradeStatus
 
@@ -55,10 +57,12 @@ class HealthResponse:
 
         go_version = self.go_version
 
-        if type(self.last_upgrade) is dict:
-            last_upgrade = self.last_upgrade
-        else:
-            last_upgrade = self.last_upgrade.to_dict()
+        last_upgrade: Any = UNSET
+        if self.last_upgrade is not None and not isinstance(self.last_upgrade, Unset):
+            if type(self.last_upgrade) is dict:
+                last_upgrade = self.last_upgrade
+            else:
+                last_upgrade = self.last_upgrade.to_dict()
 
         os = self.os
 
@@ -76,22 +80,31 @@ class HealthResponse:
 
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
-        field_dict.update(
-            {
-                "arch": arch,
-                "buildTime": build_time,
-                "gitCommit": git_commit,
-                "goVersion": go_version,
-                "lastUpgrade": last_upgrade,
-                "os": os,
-                "startedAt": started_at,
-                "status": status,
-                "upgradeCount": upgrade_count,
-                "uptime": uptime,
-                "uptimeSeconds": uptime_seconds,
-                "version": version,
-            }
-        )
+        field_dict.update({})
+        if arch is not UNSET:
+            field_dict["arch"] = arch
+        if build_time is not UNSET:
+            field_dict["buildTime"] = build_time
+        if git_commit is not UNSET:
+            field_dict["gitCommit"] = git_commit
+        if go_version is not UNSET:
+            field_dict["goVersion"] = go_version
+        if last_upgrade is not UNSET:
+            field_dict["lastUpgrade"] = last_upgrade
+        if os is not UNSET:
+            field_dict["os"] = os
+        if started_at is not UNSET:
+            field_dict["startedAt"] = started_at
+        if status is not UNSET:
+            field_dict["status"] = status
+        if upgrade_count is not UNSET:
+            field_dict["upgradeCount"] = upgrade_count
+        if uptime is not UNSET:
+            field_dict["uptime"] = uptime
+        if uptime_seconds is not UNSET:
+            field_dict["uptimeSeconds"] = uptime_seconds
+        if version is not UNSET:
+            field_dict["version"] = version
 
         return field_dict
 
@@ -102,31 +115,29 @@ class HealthResponse:
         if not src_dict:
             return None
         d = dict(src_dict)
-        arch = d.pop("arch")
+        arch = d.pop("arch", UNSET)
 
-        build_time = d.pop("buildTime") if "buildTime" in d else d.pop("build_time")
+        build_time = d.pop("buildTime", d.pop("build_time", UNSET))
 
-        git_commit = d.pop("gitCommit") if "gitCommit" in d else d.pop("git_commit")
+        git_commit = d.pop("gitCommit", d.pop("git_commit", UNSET))
 
-        go_version = d.pop("goVersion") if "goVersion" in d else d.pop("go_version")
+        go_version = d.pop("goVersion", d.pop("go_version", UNSET))
 
-        last_upgrade = UpgradeStatus.from_dict(
-            d.pop("lastUpgrade") if "lastUpgrade" in d else d.pop("last_upgrade")
-        )
+        last_upgrade = UpgradeStatus.from_dict(d.pop("lastUpgrade", d.pop("last_upgrade", UNSET)))
 
-        os = d.pop("os")
+        os = d.pop("os", UNSET)
 
-        started_at = d.pop("startedAt") if "startedAt" in d else d.pop("started_at")
+        started_at = d.pop("startedAt", d.pop("started_at", UNSET))
 
-        status = d.pop("status")
+        status = d.pop("status", UNSET)
 
-        upgrade_count = d.pop("upgradeCount") if "upgradeCount" in d else d.pop("upgrade_count")
+        upgrade_count = d.pop("upgradeCount", d.pop("upgrade_count", UNSET))
 
-        uptime = d.pop("uptime")
+        uptime = d.pop("uptime", UNSET)
 
-        uptime_seconds = d.pop("uptimeSeconds") if "uptimeSeconds" in d else d.pop("uptime_seconds")
+        uptime_seconds = d.pop("uptimeSeconds", d.pop("uptime_seconds", UNSET))
 
-        version = d.pop("version")
+        version = d.pop("version", UNSET)
 
         health_response = cls(
             arch=arch,

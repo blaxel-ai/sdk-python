@@ -45,14 +45,15 @@ class ContentSearchMatch:
 
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
-        field_dict.update(
-            {
-                "column": column,
-                "line": line,
-                "path": path,
-                "text": text,
-            }
-        )
+        field_dict.update({})
+        if column is not UNSET:
+            field_dict["column"] = column
+        if line is not UNSET:
+            field_dict["line"] = line
+        if path is not UNSET:
+            field_dict["path"] = path
+        if text is not UNSET:
+            field_dict["text"] = text
         if context is not UNSET:
             field_dict["context"] = context
 
@@ -63,13 +64,13 @@ class ContentSearchMatch:
         if not src_dict:
             return None
         d = dict(src_dict)
-        column = d.pop("column")
+        column = d.pop("column", UNSET)
 
-        line = d.pop("line")
+        line = d.pop("line", UNSET)
 
-        path = d.pop("path")
+        path = d.pop("path", UNSET)
 
-        text = d.pop("text")
+        text = d.pop("text", UNSET)
 
         context = d.pop("context", UNSET)
 

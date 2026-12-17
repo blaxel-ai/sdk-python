@@ -6,6 +6,8 @@ from typing import TYPE_CHECKING, Any, TypeVar
 from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 
+from ..types import UNSET, Unset
+
 if TYPE_CHECKING:
     from ..models.image_tag import ImageTag
     from ..models.pagination_meta import PaginationMeta
@@ -28,27 +30,30 @@ class ListImageTagsResponse200:
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
-        data = []
-        for data_item_data in self.data:
-            if type(data_item_data) is dict:
-                data_item = data_item_data
-            else:
-                data_item = data_item_data.to_dict()
-            data.append(data_item)
+        data: Any = UNSET
+        if self.data is not None and not isinstance(self.data, Unset):
+            data = []
+            for data_item_data in self.data:
+                if type(data_item_data) is dict:
+                    data_item = data_item_data
+                else:
+                    data_item = data_item_data.to_dict()
+                data.append(data_item)
 
-        if type(self.meta) is dict:
-            meta = self.meta
-        else:
-            meta = self.meta.to_dict()
+        meta: Any = UNSET
+        if self.meta is not None and not isinstance(self.meta, Unset):
+            if type(self.meta) is dict:
+                meta = self.meta
+            else:
+                meta = self.meta.to_dict()
 
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
-        field_dict.update(
-            {
-                "data": data,
-                "meta": meta,
-            }
-        )
+        field_dict.update({})
+        if data is not UNSET:
+            field_dict["data"] = data
+        if meta is not UNSET:
+            field_dict["meta"] = meta
 
         return field_dict
 
@@ -61,13 +66,13 @@ class ListImageTagsResponse200:
             return None
         d = dict(src_dict)
         data = []
-        _data = d.pop("data")
-        for data_item_data in _data:
+        _data = d.pop("data", UNSET)
+        for data_item_data in _data or []:
             data_item = ImageTag.from_dict(data_item_data)
 
             data.append(data_item)
 
-        meta = PaginationMeta.from_dict(d.pop("meta"))
+        meta = PaginationMeta.from_dict(d.pop("meta", UNSET))
 
         list_image_tags_response_200 = cls(
             data=data,

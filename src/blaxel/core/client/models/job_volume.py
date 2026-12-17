@@ -40,20 +40,23 @@ class JobVolume:
 
         size_mb = self.size_mb
 
-        type_ = self.type_.value
+        type_: Any = UNSET
+        if self.type_ is not None and not isinstance(self.type_, Unset):
+            type_ = self.type_.value
 
         read_only = self.read_only
 
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
-        field_dict.update(
-            {
-                "mountPath": mount_path,
-                "name": name,
-                "sizeMb": size_mb,
-                "type": type_,
-            }
-        )
+        field_dict.update({})
+        if mount_path is not UNSET:
+            field_dict["mountPath"] = mount_path
+        if name is not UNSET:
+            field_dict["name"] = name
+        if size_mb is not UNSET:
+            field_dict["sizeMb"] = size_mb
+        if type_ is not UNSET:
+            field_dict["type"] = type_
         if read_only is not UNSET:
             field_dict["readOnly"] = read_only
 
@@ -64,13 +67,18 @@ class JobVolume:
         if not src_dict:
             return None
         d = dict(src_dict)
-        mount_path = d.pop("mountPath") if "mountPath" in d else d.pop("mount_path")
+        mount_path = d.pop("mountPath", d.pop("mount_path", UNSET))
 
-        name = d.pop("name")
+        name = d.pop("name", UNSET)
 
-        size_mb = d.pop("sizeMb") if "sizeMb" in d else d.pop("size_mb")
+        size_mb = d.pop("sizeMb", d.pop("size_mb", UNSET))
 
-        type_ = JobVolumeType(d.pop("type") if "type" in d else d.pop("type_"))
+        _type_ = d.pop("type", d.pop("type_", UNSET))
+        type_: JobVolumeType | Unset
+        if isinstance(_type_, Unset) or _type_ == "":
+            type_ = UNSET
+        else:
+            type_ = JobVolumeType(_type_)
 
         read_only = d.pop("readOnly", d.pop("read_only", UNSET))
 

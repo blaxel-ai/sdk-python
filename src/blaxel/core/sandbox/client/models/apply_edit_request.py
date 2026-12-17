@@ -33,11 +33,9 @@ class ApplyEditRequest:
 
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
-        field_dict.update(
-            {
-                "codeEdit": code_edit,
-            }
-        )
+        field_dict.update({})
+        if code_edit is not UNSET:
+            field_dict["codeEdit"] = code_edit
         if model is not UNSET:
             field_dict["model"] = model
 
@@ -48,7 +46,7 @@ class ApplyEditRequest:
         if not src_dict:
             return None
         d = dict(src_dict)
-        code_edit = d.pop("codeEdit") if "codeEdit" in d else d.pop("code_edit")
+        code_edit = d.pop("codeEdit", d.pop("code_edit", UNSET))
 
         model = d.pop("model", UNSET)
 

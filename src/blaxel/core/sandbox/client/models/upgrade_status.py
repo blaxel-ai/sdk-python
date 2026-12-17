@@ -38,7 +38,9 @@ class UpgradeStatus:
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
-        status = self.status.value
+        status: Any = UNSET
+        if self.status is not None and not isinstance(self.status, Unset):
+            status = self.status.value
 
         step = self.step
 
@@ -56,13 +58,13 @@ class UpgradeStatus:
 
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
-        field_dict.update(
-            {
-                "status": status,
-                "step": step,
-                "version": version,
-            }
-        )
+        field_dict.update({})
+        if status is not UNSET:
+            field_dict["status"] = status
+        if step is not UNSET:
+            field_dict["step"] = step
+        if version is not UNSET:
+            field_dict["version"] = version
         if binary_path is not UNSET:
             field_dict["binaryPath"] = binary_path
         if bytes_downloaded is not UNSET:
@@ -81,11 +83,16 @@ class UpgradeStatus:
         if not src_dict:
             return None
         d = dict(src_dict)
-        status = ProcessUpgradeState(d.pop("status"))
+        _status = d.pop("status", UNSET)
+        status: ProcessUpgradeState | Unset
+        if isinstance(_status, Unset) or _status == "":
+            status = UNSET
+        else:
+            status = ProcessUpgradeState(_status)
 
-        step = d.pop("step")
+        step = d.pop("step", UNSET)
 
-        version = d.pop("version")
+        version = d.pop("version", UNSET)
 
         binary_path = d.pop("binaryPath", d.pop("binary_path", UNSET))
 

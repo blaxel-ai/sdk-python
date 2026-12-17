@@ -38,11 +38,9 @@ class Port:
 
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
-        field_dict.update(
-            {
-                "target": target,
-            }
-        )
+        field_dict.update({})
+        if target is not UNSET:
+            field_dict["target"] = target
         if name is not UNSET:
             field_dict["name"] = name
         if protocol is not UNSET:
@@ -55,7 +53,7 @@ class Port:
         if not src_dict:
             return None
         d = dict(src_dict)
-        target = d.pop("target")
+        target = d.pop("target", UNSET)
 
         name = d.pop("name", UNSET)
 

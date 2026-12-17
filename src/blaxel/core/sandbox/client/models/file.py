@@ -54,17 +54,21 @@ class File:
 
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
-        field_dict.update(
-            {
-                "group": group,
-                "lastModified": last_modified,
-                "name": name,
-                "owner": owner,
-                "path": path,
-                "permissions": permissions,
-                "size": size,
-            }
-        )
+        field_dict.update({})
+        if group is not UNSET:
+            field_dict["group"] = group
+        if last_modified is not UNSET:
+            field_dict["lastModified"] = last_modified
+        if name is not UNSET:
+            field_dict["name"] = name
+        if owner is not UNSET:
+            field_dict["owner"] = owner
+        if path is not UNSET:
+            field_dict["path"] = path
+        if permissions is not UNSET:
+            field_dict["permissions"] = permissions
+        if size is not UNSET:
+            field_dict["size"] = size
         if content is not UNSET:
             field_dict["content"] = content
 
@@ -75,19 +79,19 @@ class File:
         if not src_dict:
             return None
         d = dict(src_dict)
-        group = d.pop("group")
+        group = d.pop("group", UNSET)
 
-        last_modified = d.pop("lastModified") if "lastModified" in d else d.pop("last_modified")
+        last_modified = d.pop("lastModified", d.pop("last_modified", UNSET))
 
-        name = d.pop("name")
+        name = d.pop("name", UNSET)
 
-        owner = d.pop("owner")
+        owner = d.pop("owner", UNSET)
 
-        path = d.pop("path")
+        path = d.pop("path", UNSET)
 
-        permissions = d.pop("permissions")
+        permissions = d.pop("permissions", UNSET)
 
-        size = d.pop("size")
+        size = d.pop("size", UNSET)
 
         content = d.pop("content", UNSET)
 

@@ -88,12 +88,11 @@ class SandboxForkRequest:
 
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
-        field_dict.update(
-            {
-                "targetName": target_name,
-                "targetType": target_type,
-            }
-        )
+        field_dict.update({})
+        if target_name is not UNSET:
+            field_dict["targetName"] = target_name
+        if target_type is not UNSET:
+            field_dict["targetType"] = target_type
         if custom_domain is not UNSET:
             field_dict["customDomain"] = custom_domain
         if envs is not UNSET:
@@ -119,9 +118,9 @@ class SandboxForkRequest:
         if not src_dict:
             return None
         d = dict(src_dict)
-        target_name = d.pop("targetName") if "targetName" in d else d.pop("target_name")
+        target_name = d.pop("targetName", d.pop("target_name", UNSET))
 
-        target_type = d.pop("targetType") if "targetType" in d else d.pop("target_type")
+        target_type = d.pop("targetType", d.pop("target_type", UNSET))
 
         custom_domain = d.pop("customDomain", d.pop("custom_domain", UNSET))
 

@@ -40,11 +40,9 @@ class SandboxSnapshotSource:
 
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
-        field_dict.update(
-            {
-                "name": name,
-            }
-        )
+        field_dict.update({})
+        if name is not UNSET:
+            field_dict["name"] = name
         if deleted is not UNSET:
             field_dict["deleted"] = deleted
         if kind is not UNSET:
@@ -57,7 +55,7 @@ class SandboxSnapshotSource:
         if not src_dict:
             return None
         d = dict(src_dict)
-        name = d.pop("name")
+        name = d.pop("name", UNSET)
 
         deleted = d.pop("deleted", UNSET)
 

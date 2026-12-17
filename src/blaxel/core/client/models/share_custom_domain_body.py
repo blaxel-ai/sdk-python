@@ -6,6 +6,8 @@ from typing import Any, TypeVar
 from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 
+from ..types import UNSET
+
 T = TypeVar("T", bound="ShareCustomDomainBody")
 
 
@@ -25,11 +27,9 @@ class ShareCustomDomainBody:
 
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
-        field_dict.update(
-            {
-                "targetWorkspace": target_workspace,
-            }
-        )
+        field_dict.update({})
+        if target_workspace is not UNSET:
+            field_dict["targetWorkspace"] = target_workspace
 
         return field_dict
 
@@ -38,9 +38,7 @@ class ShareCustomDomainBody:
         if not src_dict:
             return None
         d = dict(src_dict)
-        target_workspace = (
-            d.pop("targetWorkspace") if "targetWorkspace" in d else d.pop("target_workspace")
-        )
+        target_workspace = d.pop("targetWorkspace", d.pop("target_workspace", UNSET))
 
         share_custom_domain_body = cls(
             target_workspace=target_workspace,

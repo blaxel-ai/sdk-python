@@ -6,6 +6,8 @@ from typing import Any, TypeVar
 from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 
+from ..types import UNSET
+
 T = TypeVar("T", bound="ProcessLogs")
 
 
@@ -33,13 +35,13 @@ class ProcessLogs:
 
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
-        field_dict.update(
-            {
-                "logs": logs,
-                "stderr": stderr,
-                "stdout": stdout,
-            }
-        )
+        field_dict.update({})
+        if logs is not UNSET:
+            field_dict["logs"] = logs
+        if stderr is not UNSET:
+            field_dict["stderr"] = stderr
+        if stdout is not UNSET:
+            field_dict["stdout"] = stdout
 
         return field_dict
 
@@ -48,11 +50,11 @@ class ProcessLogs:
         if not src_dict:
             return None
         d = dict(src_dict)
-        logs = d.pop("logs")
+        logs = d.pop("logs", UNSET)
 
-        stderr = d.pop("stderr")
+        stderr = d.pop("stderr", UNSET)
 
-        stdout = d.pop("stdout")
+        stdout = d.pop("stdout", UNSET)
 
         process_logs = cls(
             logs=logs,

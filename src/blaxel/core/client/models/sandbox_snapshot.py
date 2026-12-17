@@ -76,15 +76,17 @@ class SandboxSnapshot:
 
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
-        field_dict.update(
-            {
-                "createdAt": created_at,
-                "id": id,
-                "name": name,
-                "status": status,
-                "workspace": workspace,
-            }
-        )
+        field_dict.update({})
+        if created_at is not UNSET:
+            field_dict["createdAt"] = created_at
+        if id is not UNSET:
+            field_dict["id"] = id
+        if name is not UNSET:
+            field_dict["name"] = name
+        if status is not UNSET:
+            field_dict["status"] = status
+        if workspace is not UNSET:
+            field_dict["workspace"] = workspace
         if created_by is not UNSET:
             field_dict["createdBy"] = created_by
         if sandbox_name is not UNSET:
@@ -104,15 +106,15 @@ class SandboxSnapshot:
         if not src_dict:
             return None
         d = dict(src_dict)
-        created_at = d.pop("createdAt") if "createdAt" in d else d.pop("created_at")
+        created_at = d.pop("createdAt", d.pop("created_at", UNSET))
 
-        id = d.pop("id")
+        id = d.pop("id", UNSET)
 
-        name = d.pop("name")
+        name = d.pop("name", UNSET)
 
-        status = d.pop("status")
+        status = d.pop("status", UNSET)
 
-        workspace = d.pop("workspace")
+        workspace = d.pop("workspace", UNSET)
 
         created_by = d.pop("createdBy", d.pop("created_by", UNSET))
 

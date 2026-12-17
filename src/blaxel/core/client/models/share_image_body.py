@@ -31,11 +31,9 @@ class ShareImageBody:
 
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
-        field_dict.update(
-            {
-                "targetWorkspace": target_workspace,
-            }
-        )
+        field_dict.update({})
+        if target_workspace is not UNSET:
+            field_dict["targetWorkspace"] = target_workspace
         if target_account_id is not UNSET:
             field_dict["targetAccountId"] = target_account_id
 
@@ -46,9 +44,7 @@ class ShareImageBody:
         if not src_dict:
             return None
         d = dict(src_dict)
-        target_workspace = (
-            d.pop("targetWorkspace") if "targetWorkspace" in d else d.pop("target_workspace")
-        )
+        target_workspace = d.pop("targetWorkspace", d.pop("target_workspace", UNSET))
 
         target_account_id = d.pop("targetAccountId", d.pop("target_account_id", UNSET))
 

@@ -30,7 +30,7 @@ def _parse_response(
     if response.status_code == 200:
         response_200 = []
         _response_200 = response.json()
-        for componentsschemas_sandbox_snapshots_item_data in _response_200:
+        for componentsschemas_sandbox_snapshots_item_data in _response_200 or []:
             componentsschemas_sandbox_snapshots_item = SandboxSnapshot.from_dict(
                 componentsschemas_sandbox_snapshots_item_data
             )

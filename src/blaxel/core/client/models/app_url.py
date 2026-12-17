@@ -35,11 +35,9 @@ class AppUrl:
 
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
-        field_dict.update(
-            {
-                "domain": domain,
-            }
-        )
+        field_dict.update({})
+        if domain is not UNSET:
+            field_dict["domain"] = domain
         if subdomain is not UNSET:
             field_dict["subdomain"] = subdomain
 
@@ -50,7 +48,7 @@ class AppUrl:
         if not src_dict:
             return None
         d = dict(src_dict)
-        domain = d.pop("domain")
+        domain = d.pop("domain", UNSET)
 
         subdomain = d.pop("subdomain", UNSET)
 
