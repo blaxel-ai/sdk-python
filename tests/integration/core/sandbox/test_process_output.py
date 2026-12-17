@@ -10,6 +10,8 @@ from tests.helpers import default_image, default_labels, unique_name
 LINES = 3000
 COMMAND = f"i=0; while [ $i -lt {LINES} ]; do printf '%099d\\n' $i; i=$((i+1)); done"
 EXPECTED = "".join(f"{i:099d}\n" for i in range(LINES))
+# What an older sandbox puts before the inlined tail of a cut output.
+TRUNCATED = "[... truncated, see the process log file for the full output ...]\n"
 
 
 @pytest.mark.asyncio(loop_scope="class")
@@ -49,9 +51,12 @@ class TestProcessOutput:
         started = await self.sandbox.process.exec({"command": COMMAND})
         done = await self.sandbox.process.wait(started.pid)
         if not self.serves_ranges:
-            # Older image: wait() keeps the inlined tail instead of failing.
-            assert 0 < len(done.stdout) < len(EXPECTED)
-            assert EXPECTED.endswith(done.stdout)
+            # Older image: wait() keeps the inlined tail, behind the
+            # sandbox's truncation marker, instead of failing.
+            assert done.stdout.startswith(TRUNCATED)
+            tail = done.stdout[len(TRUNCATED) :]
+            assert 0 < len(tail) < len(EXPECTED)
+            assert EXPECTED.endswith(tail)
             return
         assert len(done.stdout) == len(EXPECTED)
         assert done.stdout == EXPECTED
