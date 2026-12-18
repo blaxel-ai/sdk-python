@@ -1,7 +1,7 @@
 import math
 import threading
 import time
-from typing import Any, Callable, Dict, Literal, Union
+from typing import Any, Callable, Dict, Literal, TypeVar, Union
 from urllib.parse import quote
 
 import httpx
@@ -16,6 +16,15 @@ from ..client.api.process.post_process_identifier_stdin import (
 )
 from ..client.models import ProcessResponse, SuccessResponse
 from ..client.models.process_request import ProcessRequest
+from ..output import (
+    ProcessOutputRange,
+    ProcessOutputStream,
+    is_truncated,
+    needs_whole_output,
+    output_range_from_response,
+    output_range_params,
+    output_text,
+)
 from ..transient_retry import is_retryable_read_error, retry_on_transient_reset
 from ..types import (
     ProcessRequestWithLog,
@@ -30,6 +39,9 @@ from ..types import (
 )
 from .action import SyncSandboxAction
 
+# A process response, or the None a failed parse leaves; kept as given.
+R = TypeVar("R", ProcessResponse, "ProcessResponse | None")
+
 
 class SyncSandboxProcess(SyncSandboxAction):
     """Run commands in a sandbox and read their status and output (synchronous).
@@ -38,7 +50,9 @@ class SyncSandboxProcess(SyncSandboxAction):
     accept the process name or its PID. A command that exits with a non-zero
     code ends with status ``"failed"`` and its ``exit_code``; no exception is
     raised for it. ``get`` and ``list`` return at most the last 64 KB of each
-    output stream; :meth:`logs` returns up to 4 MB. An error status from the
+    output stream; :meth:`wait`, :meth:`logs` and ``exec`` with
+    ``wait_for_completion`` return all of it the sandbox holds (up to 32 MB per
+    stream), and :meth:`read_output` reads it in byte ranges. An error status from the
     sandbox API raises ``ResponseError``.
 
     Example:
@@ -325,17 +339,20 @@ class SyncSandboxProcess(SyncSandboxAction):
                 self.handle_response_error(response)
                 result = ProcessResponse.from_dict(response_data)
 
-                if on_log or on_stdout or on_stderr:
-                    stream_control = self._stream_logs(
-                        result.pid,
-                        {"on_log": on_log, "on_stdout": on_stdout, "on_stderr": on_stderr},
-                    )
-                    return ProcessResponseWithLog(
-                        result,
-                        lambda: stream_control.close() if stream_control else None,
-                    )
+            if should_wait_for_completion:
+                result = self._with_whole_output(result)
 
-                return result
+            if on_log or on_stdout or on_stderr:
+                stream_control = self._stream_logs(
+                    result.pid,
+                    {"on_log": on_log, "on_stdout": on_stdout, "on_stderr": on_stderr},
+                )
+                return ProcessResponseWithLog(
+                    result,
+                    lambda: stream_control.close() if stream_control else None,
+                )
+
+            return result
 
     def _exec_with_streaming(
         self,
@@ -397,7 +414,7 @@ class SyncSandboxProcess(SyncSandboxAction):
                                     if on_log:
                                         on_log(line)
 
-                    return ProcessResponseWithLog(result, lambda: None)
+                    return ProcessResponseWithLog(self._with_whole_output(result), lambda: None)
 
                 # Streaming response handling
                 buffer = ""
@@ -448,7 +465,7 @@ class SyncSandboxProcess(SyncSandboxAction):
                 if not result:
                     raise Exception("No result received from streaming response")
 
-                return ProcessResponseWithLog(result, lambda: None)
+                return ProcessResponseWithLog(self._with_whole_output(result), lambda: None)
 
     def wait(self, identifier: str, max_wait: int = 60000, interval: int = 1000) -> ProcessResponse:
         """Wait for a terminal API state; max_wait=-1 waits indefinitely. Never stops the command.
@@ -464,6 +481,8 @@ class SyncSandboxProcess(SyncSandboxAction):
 
         Returns:
             The final ``ProcessResponse``. Check ``status`` and ``exit_code``.
+            Its output holds all the sandbox kept (up to 32 MB per stream),
+            not only the last 64 KB.
 
         Raises:
             TimeoutError: When the deadline passes first. The command may
@@ -515,7 +534,7 @@ class SyncSandboxProcess(SyncSandboxAction):
                         f"Process did not finish in time ({identifier}); it may still be running"
                     ) from last_error
                 if result.status in {"completed", "failed", "killed", "stopped"}:
-                    return result
+                    return self._with_whole_output(result, identifier)
                 if result.status != "running":
                     raise ValueError(f"Unknown process status: {result.status}")
                 last_error = None
@@ -544,7 +563,7 @@ class SyncSandboxProcess(SyncSandboxAction):
         """Read the current state of a process.
 
         Output fields hold at most the last 64 KB of each stream; use
-        :meth:`logs` for more.
+        :meth:`logs` or :meth:`read_output` for more.
 
         Args:
             identifier: Process name or PID.
@@ -690,12 +709,17 @@ class SyncSandboxProcess(SyncSandboxAction):
         identifier: str,
         log_type: Literal["stdout", "stderr", "all"] = "all",
     ) -> str:
-        """Read the output of a process, up to 4 MB.
+        """Read the output of a process: all the sandbox still holds.
+
+        That is the last 32 MB of each stream at most. When the head of a
+        stream was released, its text starts with a ``[... truncated ...]``
+        line. Use :meth:`read_output` for raw bytes or to read in pieces.
+        Sandboxes older than the raw output endpoint return up to 4 MB.
 
         Args:
             identifier: Process name or PID.
-            log_type: ``"stdout"``, ``"stderr"`` or ``"all"`` (both streams
-                combined).
+            log_type: ``"stdout"``, ``"stderr"`` or ``"all"`` (stdout
+                followed by stderr).
 
         Returns:
             The output as text.
@@ -704,18 +728,134 @@ class SyncSandboxProcess(SyncSandboxAction):
             ResponseError: When the process does not exist or the sandbox API
                 rejects the request.
         """
+        if log_type not in ("stdout", "stderr", "all"):
+            raise Exception("Unsupported log type")
+        try:
+            stdout = "" if log_type == "stderr" else self._whole_output(identifier, "stdout")
+            stderr = "" if log_type == "stdout" else self._whole_output(identifier, "stderr")
+        except Exception as error:
+            # A JSON 404 from the raw endpoint: no output file for this process
+            # (one restored from an older state, or a deleted file). /logs still
+            # answers from memory, and says so itself when the process is unknown.
+            if getattr(getattr(error, "response", None), "status_code", None) != 404:
+                raise
+            stdout = stderr = None
+        if stdout is not None and stderr is not None:
+            return stdout + stderr
 
+        # Sandbox older than GET /process/{identifier}/logs/raw, or no output file.
         def logs_once() -> str:
             with self.get_client() as client_instance:
-                response = client_instance.get(f"/process/{identifier}/logs")
+                response = client_instance.get(f"/process/{quote(identifier, safe='')}/logs")
                 self.handle_response_error(response)
                 data = response.json()
-                if log_type == "all":
-                    return data.get("logs", "")
-                elif log_type == "stdout":
-                    return data.get("stdout", "")
-                elif log_type == "stderr":
-                    return data.get("stderr", "")
-                raise Exception("Unsupported log type")
+                return data.get("logs" if log_type == "all" else log_type, "")
 
         return retry_on_transient_reset(logs_once)
+
+    def read_output(
+        self,
+        identifier: str,
+        stream: ProcessOutputStream = "stdout",
+        offset: int | None = None,
+        limit: int | None = None,
+    ) -> ProcessOutputRange:
+        """Read a range of a process output stream as raw bytes.
+
+        Offsets are absolute (offset N is the Nth byte the stream ever
+        produced), so a long output can be read in pieces, and a running
+        process followed, by asking for the next range at
+        ``offset + len(data)``. The sandbox keeps the last 32 MB of each
+        stream at most, and less when many processes share its memory: output
+        before ``retained_offset`` is gone. Retried on transient connection
+        resets.
+
+        Args:
+            identifier: Process name or PID.
+            stream: ``"stdout"`` or ``"stderr"``.
+            offset: First byte to read; default the first one retained.
+            limit: Most bytes to read; default everything written so far.
+
+        Returns:
+            A ``ProcessOutputRange`` with the bytes and where they sit.
+
+        Raises:
+            ResponseError: When the process does not exist (404), or
+                ``offset`` is past the end of the output (416).
+            ValueError: For an unknown stream or a negative offset or limit.
+            Exception: When the sandbox is too old to serve output ranges.
+
+        Example:
+            ```python
+            offset = 0
+            while True:
+                part = sandbox.process.read_output("build", offset=offset)
+                print(part.data.decode(), end="")
+                offset = part.offset + len(part.data)
+                if part.status != "running" and offset >= part.size:
+                    break
+                time.sleep(1)
+            ```
+        """
+        output_range = self._read_output_range(identifier, stream, offset, limit)
+        if output_range is None:
+            raise Exception(
+                "read_output needs a newer sandbox API: this sandbox cannot serve "
+                "process output ranges; update its image (a plain-text 404 can also "
+                "come from a proxy in front of the sandbox)"
+            )
+        return output_range
+
+    def _read_output_range(
+        self,
+        identifier: str,
+        stream: ProcessOutputStream,
+        offset: int | None = None,
+        limit: int | None = None,
+    ) -> ProcessOutputRange | None:
+        """One GET /process/{identifier}/logs/raw; None when the sandbox predates it."""
+        params = output_range_params(stream, offset, limit)
+
+        # A raw call on the shared client: the range is in the response headers,
+        # which the generated function does not return.
+        def read_once() -> ProcessOutputRange | None:
+            with self.get_client() as client_instance:
+                response = client_instance.get(
+                    f"/process/{quote(identifier, safe='')}/logs/raw", params=params
+                )
+            if is_missing_route(response):
+                return None
+            self.handle_response_error(response)
+            return output_range_from_response(response, response.content)
+
+        return retry_on_transient_reset(read_once)
+
+    def _whole_output(self, identifier: str, stream: ProcessOutputStream) -> str | None:
+        """All the sandbox holds of one stream, as text; None on an older sandbox."""
+        output_range = self._read_output_range(identifier, stream)
+        return None if output_range is None else output_text(output_range)
+
+    def _with_whole_output(self, result: R, identifier: str = "") -> R:
+        """Replace the output tails of an ended process with all the sandbox holds.
+
+        The tails are kept if the sandbox cannot serve output ranges or the read
+        fails: they already say they are partial.
+        """
+        if result is None or not needs_whole_output(result):
+            return result
+        pid = getattr(result, "pid", None) or identifier
+        try:
+            stdout = (
+                self._whole_output(pid, "stdout") if is_truncated(result.stdout) else result.stdout
+            )
+            stderr = (
+                self._whole_output(pid, "stderr") if is_truncated(result.stderr) else result.stderr
+            )
+        except Exception:
+            return result
+        if stdout is None or stderr is None:
+            return result
+        result.stdout = stdout
+        result.stderr = stderr
+        result.logs = stdout + stderr
+        return result

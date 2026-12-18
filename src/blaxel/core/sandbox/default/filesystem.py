@@ -1,10 +1,13 @@
 import asyncio
+import contextlib
 import io
 import json
 import logging
+import os
 import shlex
+import uuid
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Union
+from typing import Any, AsyncIterator, Callable, Dict, List, Union
 
 import httpx
 
@@ -17,6 +20,13 @@ from .._copy_no_overwrite import (
     _copy_timeout_error,
 )
 from ..client.models import Directory, FileRequest, SuccessResponse
+from ..output import (
+    RangeTrim,
+    file_url_path,
+    is_directory_listing,
+    open_partial_file,
+    range_request_header,
+)
 from ..read_tree import _tree_directory, _tree_request
 from ..transient_retry import retry_on_transient_reset_async
 from ..types import (
@@ -358,24 +368,90 @@ class SandboxFileSystem(SandboxAction):
 
         return await retry_on_transient_reset_async(read_once)
 
+    async def read_stream(
+        self, path: str, offset: int | None = None, length: int | None = None
+    ) -> AsyncIterator[bytes]:
+        """Read a file, or a byte range of it, as chunks of bytes.
+
+        The chunks arrive as the sandbox sends them, so the file is never held
+        in memory whole. Not retried: a dropped connection raises while
+        iterating, and the caller can resume at the offset it reached.
+
+        Args:
+            path: The path in the sandbox to read from.
+            offset: First byte to read; default 0.
+            length: Most bytes to read; default to the end of the file.
+
+        Yields:
+            The content, chunk by chunk.
+
+        Raises:
+            ResponseError: When the file does not exist, or with status 416
+                when ``offset`` is past the end of the file.
+            ValueError: For a negative offset or length.
+            IsADirectoryError: When ``path`` is a directory.
+
+        Example:
+            ```python
+            with open("output.jsonl", "wb") as local:
+                async for chunk in sandbox.fs.read_stream("/app/output.jsonl"):
+                    local.write(chunk)
+            ```
+        """
+        range_header = range_request_header(offset, length)
+        if length == 0:
+            return
+        # The client carries the auth headers, and none when the URL is forced.
+        url = file_url_path(self.format_path(path))
+        headers = {"Accept": "application/octet-stream", **range_header}
+        async with self.get_client().stream("GET", url, headers=headers) as response:
+            if not response.is_success:
+                await response.aread()
+                self.handle_response_error(response)
+            if is_directory_listing(response):
+                raise IsADirectoryError(f"Cannot stream {path}: it is a directory, not a file")
+            trim = RangeTrim(offset, length, response.status_code)
+            async for chunk in response.aiter_bytes():
+                piece = trim(chunk)
+                if piece:
+                    yield piece
+                if trim.done:
+                    return
+
     async def download(self, src: str, destination_path: str, mode: int = 0o644) -> None:
         """Download a file from the sandbox to the local filesystem.
 
-        The whole file is read into memory, then written locally, replacing
-        any existing local file.
+        The file is streamed to disk, never held in memory whole, into a
+        temporary file next to the destination that replaces any existing
+        local file only once the download is complete. A connection reset
+        mid-transfer restarts the download, as other reads are retried.
+        An existing destination is replaced, not written through: a symlink
+        there is replaced by the file, and its directory must be writable.
 
         Args:
-            src: The path in the sandbox to download from
-            destination_path: The local path to save to
-            mode: File permissions mode (default: 0o644)
+            src: The path in the sandbox to download from.
+            destination_path: The local path to save to.
+            mode: Local file permissions (default: 0o644).
 
         Raises:
             ResponseError: When the file cannot be read from the sandbox.
         """
-        content = await self.read_binary(src)
         local_path = Path(destination_path)
-        local_path.write_bytes(content)
-        local_path.chmod(mode)
+
+        async def download_once() -> None:
+            partial = local_path.with_name(f"{local_path.name}.{uuid.uuid4().hex}.part")
+            try:
+                with open_partial_file(partial) as local_file:
+                    async with contextlib.aclosing(self.read_stream(src)) as chunks:
+                        async for chunk in chunks:
+                            local_file.write(chunk)
+                partial.chmod(mode)
+                os.replace(partial, local_path)
+            except BaseException:
+                partial.unlink(missing_ok=True)
+                raise
+
+        await retry_on_transient_reset_async(download_once)
 
     async def rm(self, path: str, recursive: bool = False) -> SuccessResponse:
         """Delete a file or directory.

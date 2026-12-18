@@ -37,6 +37,7 @@ from .find_response import FindResponse
 from .fuzzy_search_match import FuzzySearchMatch
 from .fuzzy_search_response import FuzzySearchResponse
 from .get_network_process_pid_ports_response_200 import GetNetworkProcessPidPortsResponse200
+from .get_process_identifier_logs_raw_stream import GetProcessIdentifierLogsRawStream
 from .handler_reload_response import HandlerReloadResponse
 from .health_response import HealthResponse
 from .multipart_complete_request import MultipartCompleteRequest
@@ -108,6 +109,7 @@ __all__ = (
     "FuzzySearchMatch",
     "FuzzySearchResponse",
     "GetNetworkProcessPidPortsResponse200",
+    "GetProcessIdentifierLogsRawStream",
     "HandlerReloadResponse",
     "HealthResponse",
     "MultipartCompleteRequest",
