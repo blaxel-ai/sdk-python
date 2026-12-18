@@ -49,6 +49,7 @@ class PendingInvitationRender:
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
+
         account: dict[str, Any] | Unset = UNSET
         if (
             self.account
@@ -129,18 +130,10 @@ class PendingInvitationRender:
 
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T | None:
-        from ..models.pending_invitation_render_account import (
-            PendingInvitationRenderAccount,  # noqa: PLC0415
-        )
-        from ..models.pending_invitation_render_invited_by import (
-            PendingInvitationRenderInvitedBy,  # noqa: PLC0415
-        )
-        from ..models.pending_invitation_render_workspace import (
-            PendingInvitationRenderWorkspace,  # noqa: PLC0415
-        )
-        from ..models.pending_invitation_workspace_details import (
-            PendingInvitationWorkspaceDetails,  # noqa: PLC0415
-        )
+        from ..models.pending_invitation_render_account import PendingInvitationRenderAccount  # noqa: PLC0415
+        from ..models.pending_invitation_render_invited_by import PendingInvitationRenderInvitedBy  # noqa: PLC0415
+        from ..models.pending_invitation_render_workspace import PendingInvitationRenderWorkspace  # noqa: PLC0415
+        from ..models.pending_invitation_workspace_details import PendingInvitationWorkspaceDetails  # noqa: PLC0415
 
         if not src_dict:
             return None

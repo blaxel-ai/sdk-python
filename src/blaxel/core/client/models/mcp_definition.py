@@ -63,6 +63,7 @@ class MCPDefinition:
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
+
         created_at = self.created_at
 
         updated_at = self.updated_at
@@ -167,9 +168,7 @@ class MCPDefinition:
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T | None:
         from ..models.entrypoint import Entrypoint  # noqa: PLC0415
         from ..models.form import Form  # noqa: PLC0415
-        from ..models.mcp_definition_categories_item import (
-            MCPDefinitionCategoriesItem,  # noqa: PLC0415
-        )
+        from ..models.mcp_definition_categories_item import MCPDefinitionCategoriesItem  # noqa: PLC0415
 
         if not src_dict:
             return None

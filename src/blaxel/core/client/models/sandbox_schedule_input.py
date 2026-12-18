@@ -22,7 +22,7 @@ class SandboxScheduleInput:
     Attributes:
         command (str | Unset): Shell command to execute inside the sandbox Example: python train.py --epochs 10.
         env (SandboxScheduleInputEnv | Unset): Environment variables to set for the process. May contain secrets, so
-            values are encrypted at rest and masked in API responses unless an admin requests show_secrets=true.
+            values are encrypted at rest and masked in API responses.
         keep_alive (bool | Unset): Keep the sandbox alive (disable scale-to-zero) while the process runs. Defaults to
             true. Example: True.
         name (str | Unset): Optional name for the process (used to retrieve status/logs) Example: training-job.
@@ -40,6 +40,7 @@ class SandboxScheduleInput:
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
+
         command = self.command
 
         env: dict[str, Any] | Unset = UNSET

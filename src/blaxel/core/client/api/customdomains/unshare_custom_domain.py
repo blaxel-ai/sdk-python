@@ -14,6 +14,7 @@ def _get_kwargs(
     domain_name: str,
     target_workspace: str,
 ) -> dict[str, Any]:
+
     _kwargs: dict[str, Any] = {
         "method": "delete",
         "url": "/customdomains/{domain_name}/share/{target_workspace}".format(

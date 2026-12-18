@@ -1,13 +1,17 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any, TypeVar
+from typing import TYPE_CHECKING, Any, TypeVar
 
 from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 
 from ..models.volume_template_version_status import VolumeTemplateVersionStatus
 from ..types import UNSET, Unset
+
+if TYPE_CHECKING:
+    from ..models.volume_template_source import VolumeTemplateSource
+
 
 T = TypeVar("T", bound="VolumeTemplateVersion")
 
@@ -21,6 +25,10 @@ class VolumeTemplateVersion:
         content_size (int | Unset): Size of the template content in bytes
         name (str | Unset): Name of the template version
         region (str | Unset): AWS region where this version is stored
+        source (VolumeTemplateSource | Unset): What a volume template is built from, on the hosts that run its
+            sandboxes. A host that does not have the template yet downloads the archives and unpacks them into the
+            template's volume, then runs the command in a build VM with that volume mounted at the sandbox's mount path, and
+            keeps the result. Each distinct source is a version of the template.
         status (VolumeTemplateVersionStatus | Unset): Status of the version (CREATED, READY, FAILED)
         template_name (str | Unset): Template name this version belongs to
         version_id (str | Unset): S3 version ID for this template version
@@ -31,6 +39,7 @@ class VolumeTemplateVersion:
     content_size: int | Unset = UNSET
     name: str | Unset = UNSET
     region: str | Unset = UNSET
+    source: VolumeTemplateSource | Unset = UNSET
     status: VolumeTemplateVersionStatus | Unset = UNSET
     template_name: str | Unset = UNSET
     version_id: str | Unset = UNSET
@@ -38,6 +47,7 @@ class VolumeTemplateVersion:
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
+
         bucket = self.bucket
 
         content_size = self.content_size
@@ -45,6 +55,12 @@ class VolumeTemplateVersion:
         name = self.name
 
         region = self.region
+
+        source: dict[str, Any] | Unset = UNSET
+        if self.source and not isinstance(self.source, Unset) and not isinstance(self.source, dict):
+            source = self.source.to_dict()
+        elif self.source and isinstance(self.source, dict):
+            source = self.source
 
         status: str | Unset = UNSET
         if not isinstance(self.status, Unset):
@@ -67,6 +83,8 @@ class VolumeTemplateVersion:
             field_dict["name"] = name
         if region is not UNSET:
             field_dict["region"] = region
+        if source is not UNSET:
+            field_dict["source"] = source
         if status is not UNSET:
             field_dict["status"] = status
         if template_name is not UNSET:
@@ -80,6 +98,8 @@ class VolumeTemplateVersion:
 
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T | None:
+        from ..models.volume_template_source import VolumeTemplateSource  # noqa: PLC0415
+
         if not src_dict:
             return None
         d = dict(src_dict)
@@ -90,6 +110,13 @@ class VolumeTemplateVersion:
         name = d.pop("name", UNSET)
 
         region = d.pop("region", UNSET)
+
+        _source = d.pop("source", UNSET)
+        source: VolumeTemplateSource | Unset
+        if isinstance(_source, Unset):
+            source = UNSET
+        else:
+            source = VolumeTemplateSource.from_dict(_source)
 
         _status = d.pop("status", UNSET)
         status: VolumeTemplateVersionStatus | Unset
@@ -109,6 +136,7 @@ class VolumeTemplateVersion:
             content_size=content_size,
             name=name,
             region=region,
+            source=source,
             status=status,
             template_name=template_name,
             version_id=version_id,

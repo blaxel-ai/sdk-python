@@ -60,7 +60,15 @@ from .sandbox.types import Sandbox
 from .secret import SecretAPIError, SecretInstance, SyncSecretInstance
 from .snapshot import Snapshot, SnapshotAPIError, SyncSnapshot
 from .tools import BlTools, bl_tools, convert_mcp_tool_to_blaxel_tool
-from .volume import SyncVolumeInstance, VolumeAPIError, VolumeCreateConfiguration, VolumeInstance
+from .volume import (
+    SyncVolumeInstance,
+    SyncVolumeTemplateInstance,
+    VolumeAPIError,
+    VolumeCreateConfiguration,
+    VolumeInstance,
+    VolumeTemplateAPIError,
+    VolumeTemplateInstance,
+)
 
 __all__ = [
     "BlaxelError",
@@ -121,6 +129,9 @@ __all__ = [
     "VolumeInstance",
     "SyncVolumeInstance",
     "VolumeCreateConfiguration",
+    "VolumeTemplateInstance",
+    "SyncVolumeTemplateInstance",
+    "VolumeTemplateAPIError",
     "SecretInstance",
     "SyncSecretInstance",
     "DriveInstance",

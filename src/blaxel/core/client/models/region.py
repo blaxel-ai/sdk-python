@@ -52,6 +52,7 @@ class Region:
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
+
         agent_drive_public_url: dict[str, Any] | Unset = UNSET
         if (
             self.agent_drive_public_url
@@ -112,9 +113,7 @@ class Region:
 
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T | None:
-        from ..models.region_agent_drive_public_url import (
-            RegionAgentDrivePublicUrl,  # noqa: PLC0415
-        )
+        from ..models.region_agent_drive_public_url import RegionAgentDrivePublicUrl  # noqa: PLC0415
 
         if not src_dict:
             return None

@@ -23,7 +23,7 @@ class JobRuntime:
 
     Attributes:
         disk_percent (int | Unset): Percentage of VM RAM allocated for disk storage (tmpfs overlay). Valid range 10-95,
-            default 50. Only applies to mk3.1 (microVM) generation. Example: 80.
+            default 80. Only applies to mk3.1 (microVM) generation. Example: 80.
         envs (list[Env] | Unset): Environment variables injected into job tasks. Supports Kubernetes EnvVar format with
             valueFrom references.
         generation (JobRuntimeGeneration | Unset): Infrastructure generation. Jobs always run on mk3 (microVMs); any
@@ -49,6 +49,7 @@ class JobRuntime:
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
+
         disk_percent = self.disk_percent
 
         envs: list[dict[str, Any]] | Unset = UNSET

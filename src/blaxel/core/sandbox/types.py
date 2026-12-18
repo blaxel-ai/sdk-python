@@ -95,6 +95,9 @@ class VolumeBinding:
     ``type`` defaults to a persistent volume (an existing volume resource). Set it to
     ``"ephemeral"`` for temporary disk-backed scratch storage created together with the
     sandbox and destroyed when it stops; ephemeral volumes require a positive ``size_mb``.
+    An ephemeral volume can start from a volume ``template`` (``"name"`` or
+    ``"name:version"``): ``size_mb`` is then how much the sandbox can write on top of
+    the template's data.
     """
 
     def __init__(
@@ -104,12 +107,14 @@ class VolumeBinding:
         read_only: bool | None = False,
         type: str | None = None,
         size_mb: int | None = None,
+        template: str | None = None,
     ):
         self.name = name
         self.mount_path = mount_path
         self.read_only = read_only or False
         self.type = type
         self.size_mb = size_mb
+        self.template = template
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "VolumeBinding":
@@ -119,6 +124,7 @@ class VolumeBinding:
             read_only=data.get("read_only", False),
             type=data.get("type"),
             size_mb=data.get("size_mb"),
+            template=data.get("template"),
         )
 
 
@@ -373,6 +379,7 @@ class SandboxCreateConfiguration:
                         read_only=volume.read_only,
                         type_=volume.type,
                         size_mb=volume.size_mb,
+                        template=volume.template,
                     )
                 )
             elif isinstance(volume, dict):
@@ -393,6 +400,7 @@ class SandboxCreateConfiguration:
                         read_only=volume.get("read_only", False),
                         type_=volume.get("type"),
                         size_mb=volume.get("size_mb"),
+                        template=volume.get("template"),
                     )
                 )
             else:
@@ -409,6 +417,7 @@ class SandboxCreateConfiguration:
         read_only: bool | None,
         type_: str | VolumeAttachmentType | None,
         size_mb: int | None,
+        template: str | None = None,
     ) -> VolumeAttachment:
         """Build a VolumeAttachment, resolving the optional type and validating ephemeral size."""
         volume_attachment = VolumeAttachment(
@@ -429,6 +438,12 @@ class SandboxCreateConfiguration:
                     f"Ephemeral volume '{name}' must have a positive 'size_mb': {size_mb}"
                 )
             volume_attachment.size_mb = size_mb
+            if template:
+                volume_attachment.template = template
+        elif template:
+            raise ValueError(
+                f"Volume '{name}' has a template: only an ephemeral volume can start from one (type='ephemeral')"
+            )
         elif size_mb is not None:
             volume_attachment.size_mb = size_mb
 

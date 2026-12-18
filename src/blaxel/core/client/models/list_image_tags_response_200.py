@@ -28,6 +28,7 @@ class ListImageTagsResponse200:
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
+
         data = []
         for data_item_data in self.data:
             if type(data_item_data) is dict:

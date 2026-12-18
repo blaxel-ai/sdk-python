@@ -27,6 +27,11 @@ class VolumeAttachment:
                 Example: False.
             size_mb (int | Unset): Storage capacity in megabytes. Required for ephemeral volumes, ignored for persistent
                 volumes. Example: 102400.
+            template (str | Unset): Ephemeral volumes only. Volume template to start the volume from, as "name" (the version
+                of the template's current source) or "name:version". Stored as "name:version": a sandbox keeps the version it
+                was created with. The template must have a source. The sandbox sees the template's data and sizeMb is how much
+                it can write on top of it. A host that does not have the template yet builds it first, which can take a long
+                time. Example: my-template:3f9a1c0b7d2e.
             type_ (VolumeAttachmentType | Unset): Type of volume. Defaults to "persistent" (an existing volume resource).
                 Use "ephemeral" for temporary disk-backed storage created with the sandbox. Example: persistent.
     """
@@ -35,6 +40,7 @@ class VolumeAttachment:
     name: str | Unset = UNSET
     read_only: bool | Unset = UNSET
     size_mb: int | Unset = UNSET
+    template: str | Unset = UNSET
     type_: VolumeAttachmentType | Unset = UNSET
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
@@ -46,6 +52,8 @@ class VolumeAttachment:
         read_only = self.read_only
 
         size_mb = self.size_mb
+
+        template = self.template
 
         type_: str | Unset = UNSET
         if not isinstance(self.type_, Unset):
@@ -62,6 +70,8 @@ class VolumeAttachment:
             field_dict["readOnly"] = read_only
         if size_mb is not UNSET:
             field_dict["sizeMb"] = size_mb
+        if template is not UNSET:
+            field_dict["template"] = template
         if type_ is not UNSET:
             field_dict["type"] = type_
 
@@ -80,6 +90,8 @@ class VolumeAttachment:
 
         size_mb = d.pop("sizeMb", d.pop("size_mb", UNSET))
 
+        template = d.pop("template", UNSET)
+
         _type_ = d.pop("type", d.pop("type_", UNSET))
         type_: VolumeAttachmentType | Unset
         if isinstance(_type_, Unset) or _type_ == "":
@@ -92,6 +104,7 @@ class VolumeAttachment:
             name=name,
             read_only=read_only,
             size_mb=size_mb,
+            template=template,
             type_=type_,
         )
 

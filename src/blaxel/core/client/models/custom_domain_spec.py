@@ -61,6 +61,7 @@ class CustomDomainSpec:
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
+
         cname_records = self.cname_records
 
         domain_type: str | Unset = UNSET
@@ -134,9 +135,7 @@ class CustomDomainSpec:
         from ..models.custom_domain_spec_subject_alternative_names_item import (
             CustomDomainSpecSubjectAlternativeNamesItem,
         )  # noqa: PLC0415
-        from ..models.custom_domain_spec_txt_records import (
-            CustomDomainSpecTxtRecords,  # noqa: PLC0415
-        )
+        from ..models.custom_domain_spec_txt_records import CustomDomainSpecTxtRecords  # noqa: PLC0415
 
         if not src_dict:
             return None

@@ -13,6 +13,7 @@ from ...types import Response
 def _get_kwargs(
     volume_template_name: str,
 ) -> dict[str, Any]:
+
     _kwargs: dict[str, Any] = {
         "method": "delete",
         "url": "/volume_templates/{volume_template_name}".format(

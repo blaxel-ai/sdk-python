@@ -13,6 +13,7 @@ from ...types import Response
 def _get_kwargs(
     integration_name: str,
 ) -> dict[str, Any]:
+
     _kwargs: dict[str, Any] = {
         "method": "get",
         "url": "/integrations/{integration_name}".format(

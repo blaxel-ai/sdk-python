@@ -61,3 +61,46 @@ def test_ephemeral_rejects_non_positive_size(bad_size):
                 }
             ]
         )
+
+
+def test_ephemeral_dict_passes_template_on():
+    result = _normalize(
+        [
+            {
+                "name": "deps",
+                "mount_path": "/data",
+                "type": "ephemeral",
+                "size_mb": 4096,
+                "template": "node-modules",
+            }
+        ]
+    )
+    assert result[0].template == "node-modules"
+    assert result[0].to_dict()["template"] == "node-modules"
+
+
+def test_ephemeral_volume_binding_passes_template_on():
+    result = _normalize(
+        [
+            VolumeBinding(
+                name="deps",
+                mount_path="/data",
+                type="ephemeral",
+                size_mb=4096,
+                template="node-modules:abc123",
+            )
+        ]
+    )
+    assert result[0].template == "node-modules:abc123"
+
+
+def test_ephemeral_without_template_leaves_it_unset():
+    result = _normalize(
+        [{"name": "scratch", "mount_path": "/scratch", "type": "ephemeral", "size_mb": 1024}]
+    )
+    assert result[0].template is UNSET
+
+
+def test_persistent_volume_refuses_a_template():
+    with pytest.raises(ValueError, match="only an ephemeral volume"):
+        _normalize([{"name": "data", "mount_path": "/data", "template": "node-modules"}])

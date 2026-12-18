@@ -15,6 +15,7 @@ def _get_kwargs(
     gateway_name: str,
     ip_name: str,
 ) -> dict[str, Any]:
+
     _kwargs: dict[str, Any] = {
         "method": "delete",
         "url": "/vpcs/{vpc_name}/egressgateways/{gateway_name}/ips/{ip_name}".format(
