@@ -96,7 +96,7 @@ class TestFeature(TestFeatureOperations):
 - `unique_name(prefix)` -- generate unique resource name
 - `default_image` -- `"blaxel/prod-base-image:latest"`
 - `default_labels` -- `{"env": "integration-test", "language": "python", "created-by": "pytest-integration"}`
-- `default_region` -- `"us-was-1"` (prod) or `"eu-dub-1"` (dev, when `BL_ENV=dev`)
+- `default_region` -- `"us-pdx-1"` (prod) or `"us-was-1"` (dev, when `BL_ENV=dev`); `BL_REGION` overrides it
 - `sleep(seconds)` / `async_sleep(seconds)` -- delay helpers
 - `wait_for_sandbox_deletion(name)` -- poll until sandbox is fully gone
 

@@ -3,7 +3,8 @@
 import json
 import math
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from email.utils import format_datetime, parsedate_to_datetime
 from typing import Any, Literal, TypedDict, TypeGuard, TypeVar, Union, overload
@@ -19,6 +20,7 @@ BlaxelErrorCode = Literal[
     "WORKSPACE_NOT_FOUND",
     "WORKLOAD_UNAVAILABLE",
     "WORKLOAD_FAILED",
+    "WORKLOAD_DELETED",
     "ROUTING_UNAVAILABLE",
     "AUTHENTICATION_REQUIRED",
     "AUTHENTICATION_FAILED",
@@ -41,6 +43,8 @@ BlaxelErrorCode = Literal[
     "AUTHENTICATION_UNAVAILABLE",
     "WORKSPACE_REQUIRED",
     "WORKSPACE_ACCESS_DENIED",
+    "DRIVE_ACCESS_TOKEN_REQUIRED",
+    "RESOURCE_NOT_FOUND",
     # Limits: QUOTA_EXCEEDED and the plan, usage, fork and one-only limits are
     # not retryable; the rate limits, JOB_CAPACITY_EXCEEDED and
     # BUILD_QUEUE_FULL are.
@@ -50,6 +54,7 @@ BlaxelErrorCode = Literal[
     "FORK_LIMIT_REACHED",
     "ONLY_ONE_ALLOWED",
     "JOB_CAPACITY_EXCEEDED",
+    "REGION_RATE_LIMIT_EXCEEDED",
     "BUILD_QUEUE_FULL",
     # Sandbox creation and fork
     "READ_FAILED",
@@ -98,15 +103,22 @@ BlaxelErrorCode = Literal[
     "HANDLER_ERROR",
     "INTERNAL_ERROR",
     "UNKNOWN_ERROR",
+    "FEATURE_NOT_ENABLED",
 ]
 BlaxelErrorCodeValue = Union[BlaxelErrorCode, str, int]
 
 
-class BlaxelApiErrorBody(TypedDict):
-    """Generic control-plane error; ``code`` is the numeric HTTP status."""
-
+class _ApiErrorRequired(TypedDict):
     error: str
     code: int
+
+
+class BlaxelApiErrorBody(_ApiErrorRequired, total=False):
+    """Generic control-plane error with optional registered /v0 fields."""
+
+    error_code: Union[BlaxelErrorCode, str]
+    retryable: bool
+    request_id: str
 
 
 class _ActionErrorRequired(TypedDict):
@@ -362,6 +374,7 @@ class BlaxelError(Exception):
     docs_url: str | None
     origin: str | None
     timestamp: str | None
+    feature: str | None
     body: Any
     response: httpx.Response | None
 
@@ -400,6 +413,7 @@ class BlaxelError(Exception):
         self.docs_url = _body_text(body, "docs_url")
         self.origin = _body_text(body, "origin")
         self.timestamp = _body_text(body, "timestamp")
+        self.feature = _body_text(body, "feature")
         self.body = body
         self.response = _response_snapshot(response) if response is not None else None
 
@@ -433,6 +447,38 @@ def is_blaxel_error(
     return err.code == code if isinstance(code, str | int) else err.code in code
 
 
+FEATURE_NOT_ENABLED = "FEATURE_NOT_ENABLED"
+
+
+def is_feature_not_enabled_error(err: object, feature: str | None = None) -> TypeGuard[BlaxelError]:
+    if not isinstance(err, BlaxelError):
+        return False
+    headers = err.response.headers if err.response is not None else None
+    codes = (
+        err.code,
+        _body_text(err.body, "code"),
+        _body_text(err.body, "error_code"),
+        _read_header(headers, "x-blaxel-error-code"),
+    )
+    if FEATURE_NOT_ENABLED not in codes:
+        return False
+    return feature is None or err.feature == feature
+
+
+def _error_status_code(error: Any) -> int | None:
+    """HTTP status of a modeled ``Error`` returned by the generated client.
+
+    The control plane now sends ``code`` as a string error code (for example
+    ``"RESOURCE_NOT_FOUND"``) on some errors and as the HTTP status on others,
+    so prefer an integer ``code`` and otherwise read the retained response.
+    """
+    code = getattr(error, "code", None)
+    if isinstance(code, int) and not isinstance(code, bool):
+        return code
+    response = getattr(error, "_response", None)
+    return response.status_code if isinstance(response, httpx.Response) else None
+
+
 class _APIError(BlaxelError):
     """Shared implementation for resource wrappers, retaining their old constructors."""
 
@@ -456,6 +502,61 @@ class _APIError(BlaxelError):
         # Wire metadata must not replace the caller's legacy value.
         self.code = code
 
+    @classmethod
+    def _from_error(cls: type["APIErrorT"], error: Any) -> "APIErrorT":
+        """Build the error from an ``Error`` model the generated client returned.
+
+        ``code`` holds the HTTP status on most /v0 bodies, so the registered code
+        is ``error_code`` when the API sends one. An edge block (REQUEST_BLOCKED)
+        puts its details in an ``error`` object; older bodies only have the
+        message in ``error``, kept as the code.
+        """
+        nested = error.error if isinstance(error.error, dict) else {}
+        legacy = error.error if isinstance(error.error, str) else None
+        status_code = _error_status_code(error)
+        if status_code is None and isinstance(nested.get("status"), int):
+            status_code = nested["status"]
+        message = error.message if isinstance(error.message, str) and error.message else None
+        if message is None:
+            message = nested.get("message") if isinstance(nested.get("message"), str) else legacy
+        code = _body_code(error.to_dict()) or legacy or None
+        return cls(message or "", status_code=status_code, code=code, error=error)
+
+    @classmethod
+    def _from_status(cls: type["APIErrorT"], exc: BlaxelError) -> "APIErrorT":
+        """Build the error from the client's ``UnexpectedStatus``, keeping the API's message."""
+        body = exc.body
+        legacy = body.get("error") if isinstance(body, dict) else None
+        legacy = legacy if isinstance(legacy, str) and legacy else None
+        message = _body_text(body, "message") or legacy or str(exc)
+        return cls(
+            message,
+            status_code=exc.status,
+            code=_body_code(body) or legacy,
+            body=body,
+            response=exc.response,
+        )
+
+    @classmethod
+    @contextmanager
+    def _raised_for_status(cls) -> Iterator[None]:
+        """Re-raise the client's ``UnexpectedStatus`` as this error, chained to it.
+
+        A 429 keeps its ``RateLimitError`` or ``QuotaExceededError`` (both
+        ``BlaxelError``), so ``except RateLimitError`` retry loops still match.
+        """
+        from .client.errors import QuotaExceededError, RateLimitError, UnexpectedStatus
+
+        try:
+            yield
+        except (RateLimitError, QuotaExceededError):
+            raise
+        except UnexpectedStatus as exc:
+            raise cls._from_status(exc) from exc
+
+
+APIErrorT = TypeVar("APIErrorT", bound=_APIError)
+
 
 __all__ = [
     "BlaxelError",
@@ -466,4 +567,5 @@ __all__ = [
     "BlaxelPlatformErrorBody",
     "BlaxelSandboxApiErrorBody",
     "is_blaxel_error",
+    "is_feature_not_enabled_error",
 ]

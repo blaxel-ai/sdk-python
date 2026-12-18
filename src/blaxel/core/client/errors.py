@@ -17,6 +17,7 @@ from blaxel.core.errors import (
 
 _MAX_JSON_INSPECTION_BYTES = 64 * 1024
 _STABLE_CODE_PATTERN = re.compile(r"^[A-Z][A-Z0-9_]{1,127}$")
+_MAX_REASON_CHARS = 300
 _ParsedError = TypeVar("_ParsedError")
 
 
@@ -58,6 +59,39 @@ def _extract_error_code(content: bytes) -> str | None:
     return None
 
 
+def _api_reason(content: bytes) -> str | None:
+    """The API's own explanation, from its message fields only, on one bounded line.
+
+    Other body fields (IDs, tokens, paths) stay out of the exception text; the
+    full body remains available on ``content`` and ``body``.
+    """
+    parsed = _json_body(content)
+    if parsed is None:
+        return None
+    nested_error = parsed.get("error")
+    candidates = [
+        nested_error.get("message") if isinstance(nested_error, dict) else nested_error,
+        parsed.get("message"),
+    ]
+    details = parsed.get("details")
+    if isinstance(details, dict):
+        candidates.append(details.get("message"))
+    for candidate in candidates:
+        if isinstance(candidate, str) and (reason := " ".join(candidate.split())):
+            if len(reason) > _MAX_REASON_CHARS:
+                return reason[: _MAX_REASON_CHARS - 3] + "..."
+            return reason
+    return None
+
+
+def _status_message(prefix: str, content: bytes) -> str:
+    """``prefix``, then the body's registered error code and the API's reason when sent."""
+    code = _extract_error_code(content)
+    message = f"{prefix} {code}" if code else prefix
+    reason = _api_reason(content)
+    return f"{message}: {reason}" if reason else message
+
+
 def retain_response(parsed: Any, response: httpx.Response) -> None:
     """Keep modeled error return values unchanged, but retain their HTTP metadata."""
     if hasattr(parsed, "_response"):
@@ -78,14 +112,26 @@ def error_json(response: httpx.Response) -> Any:
     raise from_response(response.status_code, response.content, response.headers, response=response)
 
 
-def parse_error(response: httpx.Response, from_dict: Callable[[Any], _ParsedError]) -> _ParsedError:
+def parse_error(
+    response: httpx.Response, from_dict: Callable[[Any], _ParsedError | None]
+) -> _ParsedError:
+    """Modeled error of a declared error status.
+
+    A body that does not parse into the model (non-JSON, missing required
+    fields, or an empty object, which ``from_dict`` turns into ``None``)
+    raises the typed error for the status, so an error is never returned as
+    ``None``.
+    """
     body = error_json(response)
     try:
-        return from_dict(body)
+        parsed = from_dict(body)
     except (KeyError, TypeError, ValueError, AttributeError):
+        parsed = None
+    if parsed is None:
         raise from_response(
             response.status_code, response.content, response.headers, response=response
-        ) from None
+        )
+    return parsed
 
 
 class UnexpectedStatus(BlaxelError):
@@ -104,7 +150,7 @@ class UnexpectedStatus(BlaxelError):
         self.body_preview = _safe_body_preview(content)
 
         super().__init__(
-            f"Unexpected HTTP status {status_code}",
+            _status_message(f"Unexpected HTTP status {status_code}", content),
             status=status_code,
             body=_decode_error_body(content),
             response=response,
@@ -142,7 +188,7 @@ class APIStatusError(UnexpectedStatus):
             status_name = HTTPStatus(status_code).phrase
         except ValueError:
             status_name = "HTTP error"
-        self.message = f"HTTP {status_code} {status_name}"
+        self.message = _status_message(f"HTTP {status_code} {status_name}", content)
         Exception.__init__(self, self.message)
 
 

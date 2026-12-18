@@ -37,6 +37,7 @@ from .default import (
 )
 from .drive_setup import SandboxDriveSetupError
 from .names import SANDBOX_NAME_MAX_LENGTH, is_valid_sandbox_name, sanitize_sandbox_name
+from .output import ProcessOutputRange
 from .sync import (
     SyncCodeInterpreter,
     SyncSandboxCodegen,
@@ -53,6 +54,7 @@ from .types import (
     AsyncStreamHandle,
     AsyncWatchHandle,
     CopyResponse,
+    GatewayError,
     ProcessRequestWithLog,
     ProcessResponseWithLog,
     ResponseError,
@@ -80,6 +82,7 @@ __all__ = [
     "BlaxelSandboxApiErrorBody",
     "is_blaxel_error",
     "ResponseError",
+    "GatewayError",
     "SandboxInstance",
     "SandboxAPIError",
     "EnvUpdate",
@@ -120,6 +123,7 @@ __all__ = [
     "DriveUnmountResponse",
     "ProcessRequestWithLog",
     "ProcessResponseWithLog",
+    "ProcessOutputRange",
     "ApplyEditRequest",
     "ApplyEditResponse",
     "RerankingResponse",

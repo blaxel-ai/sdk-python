@@ -21,7 +21,9 @@ from .common import (
     autoload,
     env,
     is_blaxel_error,
+    is_feature_not_enabled_error,
     settings,
+    verify_process_exited_webhook,
     verify_webhook_from_request,
     verify_webhook_signature,
 )
@@ -32,6 +34,7 @@ from .mcp import BlaxelMcpServerTransport, websocket_client
 from .models import BLModel, bl_model
 from .sandbox import (
     CodeInterpreter,
+    GatewayError,
     ResponseError,
     SandboxAPIError,
     SandboxCodegen,
@@ -68,7 +71,9 @@ __all__ = [
     "BlaxelPlatformErrorBody",
     "BlaxelSandboxApiErrorBody",
     "is_blaxel_error",
+    "is_feature_not_enabled_error",
     "ResponseError",
+    "GatewayError",
     "VolumeAPIError",
     "SecretAPIError",
     "BlAgent",
@@ -126,6 +131,7 @@ __all__ = [
     "SyncApplicationInstance",
     "ApplicationCreateConfiguration",
     "ApplicationAPIError",
+    "verify_process_exited_webhook",
     "verify_webhook_signature",
     "verify_webhook_from_request",
     "ImageInstance",

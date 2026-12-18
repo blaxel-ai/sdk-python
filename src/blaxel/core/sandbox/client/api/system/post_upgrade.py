@@ -41,9 +41,13 @@ def _parse_response(
 
         return response_200
 
+    if response.status_code == 400:
+        response_400 = errors.parse_error(response, ErrorResponse.from_dict)
+        errors.retain_response(response_400, response)
+        return response_400
+
     if response.status_code == 500:
         response_500 = errors.parse_error(response, ErrorResponse.from_dict)
-
         errors.retain_response(response_500, response)
         return response_500
 
@@ -78,8 +82,10 @@ def sync_detailed(
     All running processes will be preserved across the upgrade.
     Available versions: "latest" (default, most recent release), "develop", "main", or specific tag like
     "v1.0.0"
-    You can also specify a custom baseUrl for forks (defaults to https://github.com/blaxel-
-    ai/sandbox/releases)
+    Binaries are downloaded from https://github.com/blaxel-ai/sandbox/releases; requests with a baseUrl
+    are rejected.
+    Releases that still accepted a baseUrl are refused, and the refusal is reported in the health
+    endpoint's lastUpgrade.
 
     Args:
         body (UpgradeRequest | Unset):
@@ -115,8 +121,10 @@ def sync(
     All running processes will be preserved across the upgrade.
     Available versions: "latest" (default, most recent release), "develop", "main", or specific tag like
     "v1.0.0"
-    You can also specify a custom baseUrl for forks (defaults to https://github.com/blaxel-
-    ai/sandbox/releases)
+    Binaries are downloaded from https://github.com/blaxel-ai/sandbox/releases; requests with a baseUrl
+    are rejected.
+    Releases that still accepted a baseUrl are refused, and the refusal is reported in the health
+    endpoint's lastUpgrade.
 
     Args:
         body (UpgradeRequest | Unset):
@@ -147,8 +155,10 @@ async def asyncio_detailed(
     All running processes will be preserved across the upgrade.
     Available versions: "latest" (default, most recent release), "develop", "main", or specific tag like
     "v1.0.0"
-    You can also specify a custom baseUrl for forks (defaults to https://github.com/blaxel-
-    ai/sandbox/releases)
+    Binaries are downloaded from https://github.com/blaxel-ai/sandbox/releases; requests with a baseUrl
+    are rejected.
+    Releases that still accepted a baseUrl are refused, and the refusal is reported in the health
+    endpoint's lastUpgrade.
 
     Args:
         body (UpgradeRequest | Unset):
@@ -182,8 +192,10 @@ async def asyncio(
     All running processes will be preserved across the upgrade.
     Available versions: "latest" (default, most recent release), "develop", "main", or specific tag like
     "v1.0.0"
-    You can also specify a custom baseUrl for forks (defaults to https://github.com/blaxel-
-    ai/sandbox/releases)
+    Binaries are downloaded from https://github.com/blaxel-ai/sandbox/releases; requests with a baseUrl
+    are rejected.
+    Releases that still accepted a baseUrl are refused, and the refusal is reported in the health
+    endpoint's lastUpgrade.
 
     Args:
         body (UpgradeRequest | Unset):

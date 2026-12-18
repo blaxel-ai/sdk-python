@@ -80,7 +80,9 @@ def sync_detailed(
     `{"op":"WRITE","name":"main.go","path":"/app/src","error":null}`. `op` is the fsnotify operation
     (CREATE, WRITE, REMOVE, RENAME or CHMOD, several can be joined with `|`), `name` the base name of
     the changed entry, `path` the directory containing it, and `error` is always null. A `[keepalive]`
-    line (not JSON) is sent every 30 seconds.
+    line (not JSON) is sent every 30 seconds. The response starts once the watch is registered, and the
+    stream ends when the watched directory is removed or renamed, or when events were dropped because
+    the kernel queue overflowed (reopen and resync).
     Only the directory's direct entries are watched. To also watch every subdirectory, including ones
     created later, end the path with `/**`. The stream reports subsequent changes without an initial
     snapshot. When a new directory is detected, synthetic CREATE events are emitted for entries already
@@ -124,7 +126,9 @@ def sync(
     `{"op":"WRITE","name":"main.go","path":"/app/src","error":null}`. `op` is the fsnotify operation
     (CREATE, WRITE, REMOVE, RENAME or CHMOD, several can be joined with `|`), `name` the base name of
     the changed entry, `path` the directory containing it, and `error` is always null. A `[keepalive]`
-    line (not JSON) is sent every 30 seconds.
+    line (not JSON) is sent every 30 seconds. The response starts once the watch is registered, and the
+    stream ends when the watched directory is removed or renamed, or when events were dropped because
+    the kernel queue overflowed (reopen and resync).
     Only the directory's direct entries are watched. To also watch every subdirectory, including ones
     created later, end the path with `/**`. The stream reports subsequent changes without an initial
     snapshot. When a new directory is detected, synthetic CREATE events are emitted for entries already
@@ -163,7 +167,9 @@ async def asyncio_detailed(
     `{"op":"WRITE","name":"main.go","path":"/app/src","error":null}`. `op` is the fsnotify operation
     (CREATE, WRITE, REMOVE, RENAME or CHMOD, several can be joined with `|`), `name` the base name of
     the changed entry, `path` the directory containing it, and `error` is always null. A `[keepalive]`
-    line (not JSON) is sent every 30 seconds.
+    line (not JSON) is sent every 30 seconds. The response starts once the watch is registered, and the
+    stream ends when the watched directory is removed or renamed, or when events were dropped because
+    the kernel queue overflowed (reopen and resync).
     Only the directory's direct entries are watched. To also watch every subdirectory, including ones
     created later, end the path with `/**`. The stream reports subsequent changes without an initial
     snapshot. When a new directory is detected, synthetic CREATE events are emitted for entries already
@@ -205,7 +211,9 @@ async def asyncio(
     `{"op":"WRITE","name":"main.go","path":"/app/src","error":null}`. `op` is the fsnotify operation
     (CREATE, WRITE, REMOVE, RENAME or CHMOD, several can be joined with `|`), `name` the base name of
     the changed entry, `path` the directory containing it, and `error` is always null. A `[keepalive]`
-    line (not JSON) is sent every 30 seconds.
+    line (not JSON) is sent every 30 seconds. The response starts once the watch is registered, and the
+    stream ends when the watched directory is removed or renamed, or when events were dropped because
+    the kernel queue overflowed (reopen and resync).
     Only the directory's direct entries are watched. To also watch every subdirectory, including ones
     created later, end the path with `/**`. The stream reports subsequent changes without an initial
     snapshot. When a new directory is detected, synthetic CREATE events are emitted for entries already

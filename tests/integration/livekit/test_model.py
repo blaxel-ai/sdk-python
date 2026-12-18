@@ -13,10 +13,9 @@ from livekit.agents.llm import ChatContext  # noqa: E402
 
 from blaxel.livekit import bl_model  # noqa: E402
 from blaxel.livekit.model import get_livekit_model  # noqa: E402
+from tests.integration.model_config import MODEL_NAME  # noqa: E402
 
-TEST_MODELS = [
-    "sandbox-openai",
-]
+TEST_MODELS = [MODEL_NAME]
 
 
 async def _created_livekit_kwargs(provider_type: str, model: str, **kwargs):

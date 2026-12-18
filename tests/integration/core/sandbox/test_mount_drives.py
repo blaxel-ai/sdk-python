@@ -15,10 +15,9 @@ from blaxel.core import (
 from blaxel.core.client.errors import UnexpectedStatus
 from tests.helpers import default_image, default_labels, unique_name, wait_for_sandbox_deletion
 
-REGION = (
-    "eu-dub-1" if os.environ.get("BL_ENV") == "dev" else "us-was-1"
-)  # drives: some regions only
-OTHER_REGION = "us-was-1" if REGION == "eu-dub-1" else "eu-lon-1"
+REGION = "us-was-1"  # drives: some regions only
+# Dev only has us-was-1, so the cross-region check runs on prod only.
+OTHER_REGION = None if os.environ.get("BL_ENV") == "dev" else "eu-lon-1"
 
 
 async def call(fn, *args, **kwargs):
@@ -75,15 +74,18 @@ async def test_mount_drives_on_create(cls, created):
     assert reused.metadata.name == first.metadata.name
 
     # A drive in another region is rejected; the sandbox stays.
-    with pytest.raises(SandboxDriveSetupError) as caught:
-        await call(
-            cls.create,
-            {**config, "region": OTHER_REGION},
-            mount_drives=[{"drive_name": drive_name, "mount_path": "/mnt/data"}],
-        )
-    sandboxes.append(caught.value.sandbox.metadata.name)
-    assert caught.value.drive_names == [drive_name]
-    assert (await SandboxInstance.get(caught.value.sandbox.metadata.name)).status != "TERMINATED"
+    if OTHER_REGION:
+        with pytest.raises(SandboxDriveSetupError) as caught:
+            await call(
+                cls.create,
+                {**config, "region": OTHER_REGION},
+                mount_drives=[{"drive_name": drive_name, "mount_path": "/mnt/data"}],
+            )
+        sandboxes.append(caught.value.sandbox.metadata.name)
+        assert caught.value.drive_names == [drive_name]
+        assert (
+            await SandboxInstance.get(caught.value.sandbox.metadata.name)
+        ).status != "TERMINATED"
 
     # A missing drive is not created.
     missing = unique_name("missing-drive")

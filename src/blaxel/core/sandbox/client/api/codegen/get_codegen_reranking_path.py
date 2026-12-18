@@ -52,19 +52,16 @@ def _parse_response(
 
     if response.status_code == 400:
         response_400 = errors.parse_error(response, ErrorResponse.from_dict)
-
         errors.retain_response(response_400, response)
         return response_400
 
     if response.status_code == 422:
         response_422 = errors.parse_error(response, ErrorResponse.from_dict)
-
         errors.retain_response(response_422, response)
         return response_422
 
     if response.status_code == 503:
         response_503 = errors.parse_error(response, ErrorResponse.from_dict)
-
         errors.retain_response(response_503, response)
         return response_503
 
@@ -98,19 +95,8 @@ def sync_detailed(
 ) -> Response[ErrorResponse | RerankingResponse]:
     """Code reranking/semantic search
 
-     Uses Relace's code reranking model to find the most relevant files for a given query. This is useful
-    as a first pass in agentic exploration to narrow down the search space.
-
-    Based on: https://docs.relace.ai/docs/code-reranker/agent
-
-    Query Construction: The query can be a short question or a more detailed conversation with the user
-    request included. For a first pass, use the full conversation; for subsequent calls, use more
-    targeted questions.
-
-    Token Limit and Score Threshold: For 200k token context models like Claude 4 Sonnet, recommended
-    defaults are scoreThreshold=0.5 and tokenLimit=30000.
-
-    The response will be a list of file paths and contents ordered from most relevant to least relevant.
+     Deprecated: Relace and Morph discontinued their reranking APIs, so this endpoint no longer returns
+    results (503 when a codegen provider is configured).
 
     Args:
         path (str):
@@ -153,19 +139,8 @@ def sync(
 ) -> ErrorResponse | RerankingResponse | None:
     """Code reranking/semantic search
 
-     Uses Relace's code reranking model to find the most relevant files for a given query. This is useful
-    as a first pass in agentic exploration to narrow down the search space.
-
-    Based on: https://docs.relace.ai/docs/code-reranker/agent
-
-    Query Construction: The query can be a short question or a more detailed conversation with the user
-    request included. For a first pass, use the full conversation; for subsequent calls, use more
-    targeted questions.
-
-    Token Limit and Score Threshold: For 200k token context models like Claude 4 Sonnet, recommended
-    defaults are scoreThreshold=0.5 and tokenLimit=30000.
-
-    The response will be a list of file paths and contents ordered from most relevant to least relevant.
+     Deprecated: Relace and Morph discontinued their reranking APIs, so this endpoint no longer returns
+    results (503 when a codegen provider is configured).
 
     Args:
         path (str):
@@ -203,19 +178,8 @@ async def asyncio_detailed(
 ) -> Response[ErrorResponse | RerankingResponse]:
     """Code reranking/semantic search
 
-     Uses Relace's code reranking model to find the most relevant files for a given query. This is useful
-    as a first pass in agentic exploration to narrow down the search space.
-
-    Based on: https://docs.relace.ai/docs/code-reranker/agent
-
-    Query Construction: The query can be a short question or a more detailed conversation with the user
-    request included. For a first pass, use the full conversation; for subsequent calls, use more
-    targeted questions.
-
-    Token Limit and Score Threshold: For 200k token context models like Claude 4 Sonnet, recommended
-    defaults are scoreThreshold=0.5 and tokenLimit=30000.
-
-    The response will be a list of file paths and contents ordered from most relevant to least relevant.
+     Deprecated: Relace and Morph discontinued their reranking APIs, so this endpoint no longer returns
+    results (503 when a codegen provider is configured).
 
     Args:
         path (str):
@@ -256,19 +220,8 @@ async def asyncio(
 ) -> ErrorResponse | RerankingResponse | None:
     """Code reranking/semantic search
 
-     Uses Relace's code reranking model to find the most relevant files for a given query. This is useful
-    as a first pass in agentic exploration to narrow down the search space.
-
-    Based on: https://docs.relace.ai/docs/code-reranker/agent
-
-    Query Construction: The query can be a short question or a more detailed conversation with the user
-    request included. For a first pass, use the full conversation; for subsequent calls, use more
-    targeted questions.
-
-    Token Limit and Score Threshold: For 200k token context models like Claude 4 Sonnet, recommended
-    defaults are scoreThreshold=0.5 and tokenLimit=30000.
-
-    The response will be a list of file paths and contents ordered from most relevant to least relevant.
+     Deprecated: Relace and Morph discontinued their reranking APIs, so this endpoint no longer returns
+    results (503 when a codegen provider is configured).
 
     Args:
         path (str):

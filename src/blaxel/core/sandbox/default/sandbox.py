@@ -47,6 +47,11 @@ from ...client.models.error import Error
 from ...client.models.sandbox_error import SandboxError
 from ...client.pagination import AsyncPaginatedList, make_async_paginated_list, normalize_cursor
 from ...client.types import UNSET, Unset
+from ...common.backoff import (
+    ARCHIVE_POLL_MAX_INTERVAL_SECONDS,
+    backoff_delay_seconds,
+    poll_delay_seconds,
+)
 from ...common.settings import settings
 from ...errors import (
     REQUEST_BLOCKED_CODE,
@@ -60,7 +65,6 @@ from ...errors import (
 from ..drift import RequestedSandbox, caller_stacklevel, drift_message, requested_from_model
 from ..drive_setup import _AsyncDriveSetup, _normalize_mount_drives, _requested_region
 from ..names import _invalid_name_hint
-from ..transient_retry import _backoff_delay_seconds
 from ..types import (
     SandboxConfiguration,
     SandboxCreateConfiguration,
@@ -229,6 +233,7 @@ def _failure_parts(error: object) -> tuple[int | None, Any, Mapping[str, str] | 
 _CREATE_RETRYABLE_DEFAULTS = {
     "QUOTA_EXCEEDED": False,
     "WORKSPACE_RATE_LIMIT_EXCEEDED": True,
+    "REGION_RATE_LIMIT_EXCEEDED": True,
     "RATE_LIMIT_EXCEEDED": True,
     "AUTHENTICATION_UNAVAILABLE": True,
     "AUTHENTICATION_FAILED": False,
@@ -262,7 +267,7 @@ def _is_transient_create_auth_failure(error: object) -> bool:
 
 
 def _create_auth_retry_delay(attempt: int) -> float:
-    return _backoff_delay_seconds(
+    return backoff_delay_seconds(
         attempt, CREATE_AUTH_RETRY_BASE_DELAY_SECONDS, CREATE_AUTH_RETRY_MAX_DELAY_SECONDS
     )
 
@@ -331,6 +336,8 @@ EDGE_BLOCKED_MESSAGE = (
 )
 _RATE_LIMIT_REASONS = {
     "WORKSPACE_RATE_LIMIT_EXCEEDED": "too many creations in flight in this workspace",
+    "REGION_RATE_LIMIT_EXCEEDED": "the region's creation rate limit was reached",
+    # Older API versions used the generic code for this same regional limit.
     "RATE_LIMIT_EXCEEDED": "the region's creation rate limit was reached",
 }
 
@@ -598,23 +605,8 @@ def _unwrap_response(response, action: str, *, allow_none: bool = False):
 
 
 def _api_error(response: Error) -> SandboxAPIError:
-    """SandboxAPIError for an error body.
-
-    `code` holds the HTTP status on most /v0 bodies, so the registered code is
-    `error_code` when the API sends one. An edge block (REQUEST_BLOCKED) puts its
-    code at the top level and its details in an `error` object; older bodies only
-    have the message in `error`, kept as the code.
-    """
-    nested = response.error if isinstance(response.error, dict) else {}
-    legacy = response.error if isinstance(response.error, str) else None
-    status_code = response.code if isinstance(response.code, int) else None
-    if status_code is None and isinstance(nested.get("status"), int):
-        status_code = nested["status"]
-    message = response.message if response.message is not UNSET else None
-    if not isinstance(message, str) or not message:
-        message = nested.get("message") if isinstance(nested.get("message"), str) else legacy
-    code = _body_code(response.to_dict()) or legacy or None
-    return SandboxAPIError(message, status_code=status_code, code=code, error=response)
+    """SandboxAPIError for an error body; see ``_APIError._from_error``."""
+    return SandboxAPIError._from_error(response)
 
 
 def _create_body(sandbox: Sandbox) -> Union[Sandbox, Dict[str, Any]]:
@@ -769,8 +761,17 @@ class _AsyncSandboxCallDescriptor:
         deadline = time.monotonic() + max_wait / 1000
         entry_deadline = time.monotonic() + min(ARCHIVE_ENTRY_MAX_WAIT_MS, max_wait) / 1000
         started = False
+        attempt = 0
         while True:
-            await asyncio.sleep(interval / 1000)
+            if started:
+                attempt += 1
+            remaining = max(deadline - time.monotonic(), 0.0)
+            await asyncio.sleep(
+                min(
+                    poll_delay_seconds(attempt, interval / 1000, ARCHIVE_POLL_MAX_INTERVAL_SECONDS),
+                    remaining,
+                )
+            )
             response = await get_sandbox(sandbox_name, client=client)
             sandbox = _unwrap_response(response, f"read sandbox {sandbox_name}")
             status = _status_of(sandbox)
@@ -1199,9 +1200,9 @@ class SandboxInstance:
                 QUOTA_EXCEEDED. Not retryable until usage drops or the quota is
                 raised; it is not a RateLimitError.
             blaxel.core.client.errors.RateLimitError: HTTP 429 rate limit
-                (WORKSPACE_RATE_LIMIT_EXCEEDED or RATE_LIMIT_EXCEEDED).
-                ``retryable`` is True; ``retry_after_seconds`` says how long
-                to wait when the server says.
+                (WORKSPACE_RATE_LIMIT_EXCEEDED, REGION_RATE_LIMIT_EXCEEDED
+                or the older RATE_LIMIT_EXCEEDED). Check ``retryable`` and
+                ``retry_after_seconds`` before trying again.
             blaxel.core.client.errors.UnexpectedStatus: For a status the API
                 does not document for this call. HTTP 503
                 AUTHENTICATION_UNAVAILABLE (the API could not check credentials
@@ -1965,6 +1966,12 @@ SandboxInstance.archive = _AsyncSandboxCallDescriptor(
     saved processes start again from their configuration when the sandbox is
     unarchived. The export runs in the background: this waits until the sandbox
     is ARCHIVED, pass ``wait=False`` to return as soon as it is launched.
+
+    ``max_wait`` (ms, default 30 minutes) bounds the wait. ``interval`` (ms,
+    default 2 seconds) is the delay between status reads until the operation
+    starts; later reads back off to at most 10 seconds (or ``interval`` if
+    larger) plus a random jitter of up to one ``interval``, never below
+    ``interval``.
     """,
 )
 SandboxInstance.unarchive = _AsyncSandboxCallDescriptor(
@@ -1980,5 +1987,11 @@ SandboxInstance.unarchive = _AsyncSandboxCallDescriptor(
     filesystem is written back over its image. This waits until the restore is
     done and the saved processes are running again; pass ``wait=False`` to return
     while the sandbox is still UNARCHIVING.
+
+    ``max_wait`` (ms, default 30 minutes) bounds the wait. ``interval`` (ms,
+    default 2 seconds) is the delay between status reads until the operation
+    starts; later reads back off to at most 10 seconds (or ``interval`` if
+    larger) plus a random jitter of up to one ``interval``, never below
+    ``interval``.
     """,
 )

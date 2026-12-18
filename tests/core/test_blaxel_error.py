@@ -9,6 +9,7 @@ import pytest
 
 from blaxel.core import (
     ApplicationAPIError,
+    BlaxelApiErrorBody,
     BlaxelError,
     BlaxelErrorCode,
     DriveAPIError,
@@ -20,9 +21,11 @@ from blaxel.core import (
     SyncSandboxInstance,
     VolumeAPIError,
     is_blaxel_error,
+    is_feature_not_enabled_error,
 )
 from blaxel.core.client import errors
 from blaxel.core.client.api.compute import create_sandbox, get_sandbox
+from blaxel.core.client.api.images import get_image
 from blaxel.core.client.client import Client
 from blaxel.core.client.models.error import Error
 from blaxel.core.client.models.sandbox_error import SandboxError
@@ -305,7 +308,7 @@ def test_response_error_non_object_body(content, expected_body):
 @pytest.mark.parametrize(
     "status,cls_name", [(409, "ConflictError"), (429, "RateLimitError"), (418, "UnexpectedStatus")]
 )
-def test_generated_status_errors_keep_safe_messages_and_gain_metadata(module, status, cls_name):
+def test_generated_status_errors_show_api_reason_and_gain_metadata(module, status, cls_name):
     response = httpx.Response(status, json=PLATFORM, headers={"X-Cf-Request-Id": "safe-id"})
     error = module.from_response(status, response.content, response.headers, response=response)
     assert isinstance(error, getattr(module, cls_name))
@@ -316,7 +319,8 @@ def test_generated_status_errors_keep_safe_messages_and_gain_metadata(module, st
     assert error.body == PLATFORM
     assert_response_snapshot(error.response, response)
     assert error.request_id == "safe-id"
-    assert "workload" not in str(error)
+    assert str(error).endswith(" WORKLOAD_UNAVAILABLE: The workload is not available.")
+    assert "Do not recreate" not in str(error)
     assert error.message == str(error)
 
 
@@ -584,7 +588,8 @@ def test_known_code_literal_matches_typescript_contract():
     # deliberately excluded (generic sandbox/process error messages are not codes).
     expected = """
     ROUTE_NOT_FOUND WORKLOAD_NOT_FOUND WORKSPACE_NOT_FOUND WORKLOAD_UNAVAILABLE
-    WORKLOAD_FAILED ROUTING_UNAVAILABLE AUTHENTICATION_REQUIRED AUTHENTICATION_FAILED
+    WORKLOAD_FAILED WORKLOAD_DELETED ROUTING_UNAVAILABLE AUTHENTICATION_REQUIRED
+    AUTHENTICATION_FAILED
     TOKEN_REVOKED FORBIDDEN BAD_REQUEST USAGE_LIMIT_EXCEEDED POLICY_VIOLATION
     UPSTREAM_CONNECT_FAILED UPSTREAM_CONNECT_TIMEOUT UPSTREAM_ERROR UPSTREAM_TIMEOUT
     GATEWAY_INTERNAL_ERROR UNAUTHORIZED UNAUTHORIZED_WORKSPACE AUTHENTICATION_UNAVAILABLE
@@ -601,8 +606,28 @@ def test_known_code_literal_matches_typescript_contract():
     HANDLER_ERROR INTERNAL_ERROR UNKNOWN_ERROR REQUEST_BLOCKED
     WORKSPACE_ACCESS_DENIED REQUEST_EXCEEDS_LIMIT PLAN_LIMIT_REACHED ACCOUNT_SUSPENDED
     FORK_LIMIT_REACHED ONLY_ONE_ALLOWED JOB_CAPACITY_EXCEEDED BUILD_QUEUE_FULL
+    RESOURCE_NOT_FOUND DRIVE_ACCESS_TOKEN_REQUIRED REGION_RATE_LIMIT_EXCEEDED FEATURE_NOT_ENABLED
     """.split()
     assert set(get_args(BlaxelErrorCode)) == set(expected)
+
+
+def test_missing_image_is_not_a_gateway_404():
+    body: BlaxelApiErrorBody = {
+        "code": 404,
+        "error": "Image not found",
+        "error_code": "RESOURCE_NOT_FOUND",
+        "retryable": False,
+    }
+    transport = httpx.MockTransport(lambda _: httpx.Response(404, json=body))
+    with Client(base_url="https://api.test/v0", httpx_args={"transport": transport}) as client:
+        with pytest.raises(BlaxelError) as caught:
+            get_image.sync_detailed("sandbox", "missing", client=client)
+    assert caught.value.status == 404
+    assert is_blaxel_error(caught.value, "RESOURCE_NOT_FOUND")
+    assert caught.value.origin is None
+    assert not is_blaxel_error(
+        BlaxelError("gateway", status=404, body=PLATFORM), "RESOURCE_NOT_FOUND"
+    )
 
 
 def test_registered_error_code_wins_over_the_numeric_status_code():
@@ -649,3 +674,74 @@ def test_typed_status_reads_error_code_before_the_numeric_code(module):
     assert isinstance(error, module.QuotaExceededError)
     assert error.error_code == "QUOTA_EXCEEDED"
     assert error.retryable is False
+
+
+FEATURE_MESSAGE = "Sandbox snapshot/fork feature is not enabled for this workspace"
+FEATURE_V0 = {
+    "error": FEATURE_MESSAGE,
+    "code": 403,
+    "error_code": "FEATURE_NOT_ENABLED",
+    "feature": "fork",
+    "message": FEATURE_MESSAGE,
+    "retryable": False,
+    "status": 403,
+    "origin": "platform",
+}
+FEATURE_FORK = {
+    "code": "FEATURE_NOT_ENABLED",
+    "feature": "fork",
+    "message": FEATURE_MESSAGE,
+    "status_code": 403,
+}
+
+
+@pytest.mark.parametrize("module", [errors, sandbox_errors])
+@pytest.mark.parametrize("body", [FEATURE_V0, FEATURE_FORK])
+def test_feature_not_enabled_from_a_generated_status_error(module, body):
+    response = httpx.Response(403, json=body)
+    error = module.from_response(403, response.content, response.headers, response=response)
+    assert is_feature_not_enabled_error(error)
+    assert is_feature_not_enabled_error(error, "fork")
+    assert not is_feature_not_enabled_error(error, "drives")
+    assert error.feature == "fork"
+    assert error.status == 403
+
+
+def test_feature_not_enabled_on_a_resource_wrapper_keeps_its_legacy_code():
+    response = httpx.Response(403, json=FEATURE_V0)
+    error = SnapshotAPIError(FEATURE_MESSAGE, 403, FEATURE_MESSAGE, response=response)
+    assert error.code == FEATURE_MESSAGE
+    assert is_feature_not_enabled_error(error, "fork")
+    assert error.feature == "fork"
+
+
+def test_feature_not_enabled_from_the_header_alone():
+    error = BlaxelError(
+        "denied",
+        response=httpx.Response(
+            403, json={"error": "denied"}, headers={"X-Blaxel-Error-Code": "FEATURE_NOT_ENABLED"}
+        ),
+    )
+    assert is_feature_not_enabled_error(error)
+    assert not is_feature_not_enabled_error(error, "fork")
+    assert error.feature is None
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"error": "no role in workspace", "code": 403, "error_code": "WORKSPACE_ACCESS_DENIED"},
+        {"code": "UNAUTHORIZED", "message": "denied", "status_code": 403},
+        {"code": 403, "error": FEATURE_MESSAGE},
+        {"code": "FORK_FAILED", "message": "boom", "status_code": 500, "feature": "fork"},
+    ],
+)
+def test_other_errors_are_not_feature_not_enabled(body):
+    error = BlaxelError("x", response=httpx.Response(403, json=body))
+    assert not is_feature_not_enabled_error(error)
+    assert not is_feature_not_enabled_error(error, "fork")
+
+
+def test_feature_not_enabled_needs_a_blaxel_error():
+    for other in (None, FEATURE_MESSAGE, ValueError(FEATURE_MESSAGE), FEATURE_FORK):
+        assert not is_feature_not_enabled_error(other)
