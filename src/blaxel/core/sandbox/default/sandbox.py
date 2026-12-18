@@ -18,6 +18,7 @@ from ...client.api.compute.delete_sandbox import asyncio as delete_sandbox
 from ...client.api.compute.delete_sandbox_snapshot import asyncio as delete_sandbox_snapshot
 from ...client.api.compute.fork_sandbox import asyncio as fork_sandbox
 from ...client.api.compute.get_sandbox import asyncio as get_sandbox
+from ...client.api.compute.get_sandbox_by_external_id import asyncio as get_sandbox_by_external_id
 from ...client.api.compute.list_sandbox_snapshots import asyncio as list_sandbox_snapshots
 from ...client.api.compute.list_sandboxes import asyncio as list_sandboxes
 from ...client.api.compute.restore_sandbox_snapshot import asyncio as restore_sandbox_snapshot
@@ -1256,6 +1257,8 @@ class SandboxInstance:
                     or "snapshot_enabled"
                     in (sandbox if isinstance(sandbox, dict) else sandbox.__dict__)
                     or "labels" in (sandbox if isinstance(sandbox, dict) else sandbox.__dict__)
+                    or "external_id" in (sandbox if isinstance(sandbox, dict) else sandbox.__dict__)
+                    or "externalId" in (sandbox if isinstance(sandbox, dict) else sandbox.__dict__)
                     or "termination_grace_period_seconds"
                     in (sandbox if isinstance(sandbox, dict) else sandbox.__dict__)
                     or "standby_grace_period_seconds"
@@ -1304,7 +1307,9 @@ class SandboxInstance:
 
             # Create full Sandbox object
             sandbox = Sandbox(
-                metadata=Metadata(name=name, labels=labels),
+                metadata=Metadata(
+                    name=name, labels=labels, external_id=config.external_id or UNSET
+                ),
                 spec=SandboxSpec(
                     runtime=SandboxRuntime(
                         image=image,
@@ -1486,14 +1491,52 @@ class SandboxInstance:
         return cls(response)
 
     @classmethod
+    async def get_by_external_id(cls, external_id: str) -> "SandboxInstance":
+        """Read the sandbox holding a caller-owned external ID.
+
+        The external ID is set with ``external_id`` on creation. It is not
+        unique: when several live sandboxes share it, the most recently created
+        one is returned.
+
+        Args:
+            external_id: The caller-owned identifier.
+
+        Returns:
+            A ``SandboxInstance`` with the current record.
+
+        Raises:
+            SandboxAPIError: When no sandbox holds the external ID
+                (``status_code`` 404) or the API rejects the request.
+
+        Example:
+            ```python
+            sandbox = await SandboxInstance.get_by_external_id("session-abc-123")
+            ```
+        """
+        response = await get_sandbox_by_external_id(
+            external_id,
+            client=client,
+        )
+
+        if isinstance(response, Error):
+            # The status of the HTTP response when the body has none.
+            raise SandboxAPIError._from_error(response)
+
+        if response is None:
+            raise SandboxAPIError(f"No sandbox holds external ID '{external_id}'", status_code=404)
+
+        return cls(response)
+
+    @classmethod
     async def list(
-        cls, limit: int = 50, cursor: str | None = None
+        cls, limit: int = 50, cursor: str | None = None, external_id: str | None = None
     ) -> AsyncPaginatedList["SandboxInstance"]:
         """List one page of sandboxes.
 
         Args:
             limit: Maximum number of sandboxes to return in this page.
             cursor: Cursor from a previous page. Leave unset for the first page.
+            external_id: Only sandboxes holding this caller-owned external ID.
 
         Returns:
             AsyncPaginatedList[SandboxInstance]: A list-like page with `.data`, `.meta`,
@@ -1522,6 +1565,7 @@ class SandboxInstance:
                 client=client,
                 cursor=normalize_cursor(page_cursor),
                 limit=limit,
+                **({"external_id": external_id} if external_id else {}),
             )
             if isinstance(response, Error):
                 status_code = response.code if response.code is not UNSET else None
@@ -1813,7 +1857,8 @@ class SandboxInstance:
         *,
         mount_drives: "list[SandboxDriveMountConfiguration | dict] | None" = None,
     ) -> "SandboxInstance":
-        """Create the sandbox, or return the one already holding this name.
+        """Create the sandbox, or return the one already holding this name or,
+        without a name, this ``external_id``.
 
         ``timeout`` and ``mount_drives`` are forwarded to :meth:`create`.
 
@@ -1826,14 +1871,20 @@ class SandboxInstance:
         requested image, memory, region, envs and other settings are not
         applied to it. When the image, memory, region or envs you set differ
         from the sandbox returned, a ``UserWarning`` names the differences;
-        delete and create again to change them. Without a name in ``sandbox`` this always
-        creates a new sandbox. Name rules, defaults and lifetime settings are
+        delete and create again to change them.
+
+        Without a name, set ``external_id`` to reuse by your own identifier: the
+        newest live sandbox with that external ID is returned, and concurrent
+        calls for one external ID create a single sandbox, named by the server.
+        With neither a name nor an ``external_id``, this always creates a new
+        sandbox. Name rules, defaults and lifetime settings are
         the same as for :meth:`create`; recipes:
         https://docs.blaxel.ai/Sandboxes/Lifecycle-recipe
 
         Args:
             sandbox: The sandbox to create, in any form :meth:`create` accepts.
-                Give it a name so a second call finds the same sandbox.
+                Give it a name or an ``external_id`` so a second call finds
+                the same sandbox.
             timeout: Optional creation deadline in whole seconds, as in
                 :meth:`create`.
 

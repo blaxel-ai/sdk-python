@@ -246,10 +246,16 @@ class SandboxCreateConfiguration:
         termination_grace_period_seconds: int | None = None,
         standby_grace_period_seconds: int | None = None,
         docker_config: Union[str, Dict[str, Any]] | None = None,
+        external_id: str | None = None,
     ):
         """``docker_config``: registry credentials in Docker config.json format
         (``{"auths": {"ghcr.io": {"auth": "<base64 user:pass>"}}}``) used to pull a
-        private registry image. A dict is serialized to JSON."""
+        private registry image. A dict is serialized to JSON.
+
+        ``external_id``: caller-owned identifier (letters, digits and hyphens, at
+        most 64 characters). Without a ``name``,
+        :meth:`SandboxInstance.create_if_not_exists` reuses the live sandbox
+        holding it, and concurrent calls create only one."""
         self.name = name
         self.image = image
         self.memory = memory
@@ -263,6 +269,7 @@ class SandboxCreateConfiguration:
         self.network = network
         self.snapshot_enabled = snapshot_enabled
         self.labels = labels
+        self.external_id = external_id
         self.extra_args = extra_args
         self.termination_grace_period_seconds = termination_grace_period_seconds
         self.standby_grace_period_seconds = standby_grace_period_seconds
@@ -302,6 +309,7 @@ class SandboxCreateConfiguration:
             termination_grace_period_seconds=data.get("termination_grace_period_seconds"),
             standby_grace_period_seconds=data.get("standby_grace_period_seconds"),
             docker_config=data.get("docker_config"),
+            external_id=data.get("external_id") or data.get("externalId"),
         )
 
     def _normalize_ports(self) -> List[Port] | None:
