@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import io
 import json
 import logging
@@ -422,7 +423,10 @@ class SandboxFileSystem(SandboxAction):
 
         The file is streamed to disk, never held in memory whole, into a
         temporary file next to the destination that replaces any existing
-        local file only once the download is complete.
+        local file only once the download is complete. A connection reset
+        mid-transfer restarts the download, as other reads are retried.
+        An existing destination is replaced, not written through: a symlink
+        there is replaced by the file, and its directory must be writable.
 
         Args:
             src: The path in the sandbox to download from.
@@ -433,16 +437,21 @@ class SandboxFileSystem(SandboxAction):
             ResponseError: When the file cannot be read from the sandbox.
         """
         local_path = Path(destination_path)
-        partial = local_path.with_name(f"{local_path.name}.{uuid.uuid4().hex}.part")
-        try:
-            with open_partial_file(partial) as local_file:
-                async for chunk in self.read_stream(src):
-                    local_file.write(chunk)
-            partial.chmod(mode)
-            os.replace(partial, local_path)
-        except BaseException:
-            partial.unlink(missing_ok=True)
-            raise
+
+        async def download_once() -> None:
+            partial = local_path.with_name(f"{local_path.name}.{uuid.uuid4().hex}.part")
+            try:
+                with open_partial_file(partial) as local_file:
+                    async with contextlib.aclosing(self.read_stream(src)) as chunks:
+                        async for chunk in chunks:
+                            local_file.write(chunk)
+                partial.chmod(mode)
+                os.replace(partial, local_path)
+            except BaseException:
+                partial.unlink(missing_ok=True)
+                raise
+
+        await retry_on_transient_reset_async(download_once)
 
     async def rm(self, path: str, recursive: bool = False) -> SuccessResponse:
         """Delete a file or directory.

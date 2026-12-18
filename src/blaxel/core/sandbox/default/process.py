@@ -818,12 +818,20 @@ class SandboxProcess(SandboxAction):
         """
         if log_type not in ("stdout", "stderr", "all"):
             raise Exception("Unsupported log type")
-        stdout = "" if log_type == "stderr" else await self._whole_output(identifier, "stdout")
-        stderr = "" if log_type == "stdout" else await self._whole_output(identifier, "stderr")
+        try:
+            stdout = "" if log_type == "stderr" else await self._whole_output(identifier, "stdout")
+            stderr = "" if log_type == "stdout" else await self._whole_output(identifier, "stderr")
+        except Exception as error:
+            # A JSON 404 from the raw endpoint: no output file for this process
+            # (one restored from an older state, or a deleted file). /logs still
+            # answers from memory, and says so itself when the process is unknown.
+            if getattr(getattr(error, "response", None), "status_code", None) != 404:
+                raise
+            stdout = stderr = None
         if stdout is not None and stderr is not None:
             return stdout + stderr
 
-        # Sandbox older than GET /process/{identifier}/logs/raw.
+        # Sandbox older than GET /process/{identifier}/logs/raw, or no output file.
         import json
 
         async def logs_once() -> str:
@@ -886,7 +894,8 @@ class SandboxProcess(SandboxAction):
         if output_range is None:
             raise Exception(
                 "read_output needs a newer sandbox API: this sandbox cannot serve "
-                "process output ranges; update its image"
+                "process output ranges; update its image (a plain-text 404 can also "
+                "come from a proxy in front of the sandbox)"
             )
         return output_range
 

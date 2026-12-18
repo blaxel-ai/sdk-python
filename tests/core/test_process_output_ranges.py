@@ -365,3 +365,59 @@ async def test_read_stream_rejects_a_directory(cls, monkeypatch):
     headers = {"content-type": "application/json", "content-disposition": "attachment"}
     fs, _ = make(cls, monkeypatch, lambda r: httpx.Response(200, content=b"{}", headers=headers))
     assert await collect(fs, "/app/a.json") == b"{}"
+
+
+@pytest.mark.parametrize("cls", PROCESSES)
+@pytest.mark.asyncio
+async def test_logs_falls_back_when_the_process_has_no_output_file(cls, monkeypatch):
+    # The raw endpoint answers a JSON 404 for a process with no output file
+    # (one restored from an older state); /logs still serves it from memory.
+    def route(request):
+        if request.url.path.endswith("/logs/raw"):
+            return httpx.Response(404, json={"error": "process output file is unavailable"})
+        return httpx.Response(200, json={"stdout": "out", "stderr": "err", "logs": "outerr"})
+
+    p, _ = make(cls, monkeypatch, route)
+    assert await call(p, "logs", "build", "stdout") == "out"
+    assert await call(p, "logs", "build") == "outerr"
+
+
+@pytest.mark.parametrize("cls", PROCESSES)
+@pytest.mark.asyncio
+async def test_logs_still_raises_for_an_unknown_process(cls, monkeypatch):
+    p, _ = make(cls, monkeypatch, lambda r: httpx.Response(404, json={"error": "not found"}))
+    with pytest.raises(Exception) as raised:
+        await call(p, "logs", "missing")
+    assert raised.value.response.status_code == 404
+
+
+class ResetMidway(httpx.SyncByteStream, httpx.AsyncByteStream):
+    """A body that sends its first bytes, then the connection is reset."""
+
+    def __iter__(self):
+        yield b"01234"
+        raise httpx.ReadError("Connection reset by peer")
+
+    async def __aiter__(self):
+        yield b"01234"
+        raise httpx.ReadError("Connection reset by peer")
+
+
+@pytest.mark.parametrize("cls", FILESYSTEMS)
+@pytest.mark.asyncio
+async def test_download_restarts_after_a_connection_reset(cls, monkeypatch, tmp_path):
+    monkeypatch.setattr("blaxel.core.sandbox.transient_retry.backoff_delay_seconds", lambda *a: 0)
+    attempts = []
+
+    def route(request):
+        attempts.append(request)
+        if len(attempts) == 1:
+            return httpx.Response(200, stream=ResetMidway())
+        return httpx.Response(200, content=b"0123456789")
+
+    destination = tmp_path / "out.bin"
+    fs, _ = make(cls, monkeypatch, route)
+    await call(fs, "download", "/app/out.bin", str(destination))
+    assert len(attempts) == 2
+    assert destination.read_bytes() == b"0123456789"
+    assert [p.name for p in tmp_path.iterdir()] == ["out.bin"]
