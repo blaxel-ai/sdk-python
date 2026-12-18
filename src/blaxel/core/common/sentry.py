@@ -17,7 +17,10 @@ from typing import Any
 from urllib.parse import urlparse
 
 import httpx
+import requests
 
+from ..authentication.types import CredentialsError
+from ..errors import BlaxelError
 from .settings import settings
 
 try:
@@ -49,6 +52,11 @@ _original_asyncio_call_exception_handler = None
 # A workspace name, reported as the Sentry user id.
 _SAFE_WORKSPACE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 
+# The module name embedded in a ``ModuleNotFoundError`` message, used as a
+# fallback when the exception carries no ``name`` attribute (re-raised or
+# manually constructed import errors drop it).
+_NO_MODULE_NAMED = re.compile(r"No module named ['\"]([^'\"]+)['\"]")
+
 # Exceptions that are part of normal control flow and should not be captured
 _IGNORED_EXCEPTIONS = (
     StopIteration,  # Iterator exhaustion
@@ -59,6 +67,46 @@ _IGNORED_EXCEPTIONS = (
     CancelledError,  # Async task cancellation
 )
 
+# A JSONDecodeError means the SDK received a non-JSON body where JSON was
+# expected. Every SDK JSON parse decodes externally supplied data -- an HTTP
+# response body, an NDJSON stream chunk, or model output -- so an unparseable
+# payload reflects a malformed, empty, or truncated upstream response (a gateway
+# error page, a proxy timeout body, a severed stream), not a defect in SDK
+# logic. ``json.JSONDecodeError`` is a ``ValueError`` subclass, and
+# ``requests.exceptions.JSONDecodeError`` subclasses it in turn, so matching this
+# one type covers both the httpx and requests code paths without suppressing the
+# plain ``ValueError`` that a genuine SDK bug raises (e.g. an invalid enum value).
+_EXPECTED_RESPONSE_DECODE_EXCEPTIONS = (json.JSONDecodeError,)
+
+# httpx transport failures that reflect the network or the remote peer rather than
+# an SDK defect: a DNS/connection failure or drop (``NetworkError`` -> ``ConnectError``,
+# ``ReadError`` ...), a timeout (``TimeoutException`` -> ``ConnectTimeout`` ...), the
+# server breaking the protocol (``RemoteProtocolError``), or a proxy failure
+# (``ProxyError``). The SDK already treats these as transient and retryable
+# (``sandbox/transient_retry.py``); reporting the ones that still escape as
+# "Unhandled SDK exception" only produces environmental noise (SDK-PYTHON-13Z).
+# Client-side protocol faults (``LocalProtocolError``, ``UnsupportedProtocol``) are
+# deliberately excluded here so genuine SDK request-construction bugs are still
+# captured. The ``requests`` equivalents (``ConnectionError``, which covers proxy
+# and SSL failures, and ``Timeout``) come from the job runner and the
+# client-credentials token request, which use ``requests`` instead of httpx. Its
+# ``HTTPError`` (a server response) stays reportable.
+_NETWORK_ERROR_TYPES = (
+    httpx.TimeoutException,
+    httpx.NetworkError,
+    httpx.RemoteProtocolError,
+    httpx.ProxyError,
+    requests.exceptions.ConnectionError,
+    requests.exceptions.Timeout,
+)
+
+# User-configuration errors the SDK raises on purpose when credentials are
+# missing, incomplete, or revoked (no BL_API_KEY / BL_WORKSPACE, or a device-mode
+# session that needs `bl login`). They carry an actionable message telling the
+# caller to fix their own setup -- an environment issue, not an SDK defect -- so,
+# like optional-dependency import errors, they must not be reported to Sentry.
+_USER_CONFIGURATION_EXCEPTIONS = (CredentialsError,)
+
 # Optional dependencies that may not be installed - import errors for these are expected
 _OPTIONAL_DEPENDENCIES = ("opentelemetry",)
 _SAFE_ERROR_CODES = {
@@ -67,6 +115,7 @@ _SAFE_ERROR_CODES = {
     "SANDBOX_ALREADY_EXISTS",
     "VOLUME_ALREADY_ATTACHED",
     "VOLUME_ALREADY_EXISTS",
+    "WORKLOAD_DELETED",
     "WORKLOAD_UNAVAILABLE",
 }
 
@@ -133,14 +182,54 @@ def _sdk_relative_filename(filename: str) -> str | None:
     return (Path(_SDK_PACKAGE_ROOT.name) / relative_path).as_posix()
 
 
+# The job launcher runs a user-provided job function in-process (see
+# ``BlJobWrapper.start`` in ``core/jobs/__init__.py``). Any exception raised by
+# that user code travels back out through this launcher frame, which lives inside
+# the installed ``blaxel`` package. Treating the launcher frame as SDK-origin would
+# misattribute user application errors to the SDK. The launcher frame is therefore
+# excluded from origin detection; a genuine SDK failure reached from inside a job
+# still leaves a deeper SDK frame in the traceback and remains detected.
+_USER_CODE_LAUNCHER_FRAMES = frozenset(
+    {
+        (f"{_SDK_PACKAGE_ROOT.name}/core/jobs/__init__.py", "start"),
+    }
+)
+
+
+def _is_sdk_origin_frame(filename: str, function: str) -> bool:
+    """Return whether a frame is SDK-owned and is not a user-code launcher frame."""
+    relative_filename = _sdk_relative_filename(filename)
+    if relative_filename is None:
+        return False
+    return (relative_filename, function) not in _USER_CODE_LAUNCHER_FRAMES
+
+
 def _is_from_sdk(error: BaseException) -> bool:
     """Check whether an error has a frame inside this installed SDK package."""
     tb = error.__traceback__
     while tb is not None:
-        if _sdk_relative_filename(tb.tb_frame.f_code.co_filename) is not None:
+        code = tb.tb_frame.f_code
+        if _is_sdk_origin_frame(code.co_filename, code.co_name):
             return True
         tb = tb.tb_next
     return False
+
+
+def _was_raised_in_sdk(error: BaseException) -> bool:
+    """Check whether the frame that raised the error is inside the SDK package.
+
+    The SDK's model and tool integrations are thin wrappers that forward calls to
+    provider clients (Anthropic, OpenAI, ...). A failure from such a client
+    propagates *through* the wrapper's frame without the SDK raising it, so the
+    deepest traceback frame -- where the exception was actually raised -- is the
+    reliable signal of whether SDK logic produced the error.
+    """
+    tb = error.__traceback__
+    raised_in_sdk = False
+    while tb is not None:
+        raised_in_sdk = _sdk_relative_filename(tb.tb_frame.f_code.co_filename) is not None
+        tb = tb.tb_next
+    return raised_in_sdk
 
 
 def _contains_sdk_exception(error: BaseException) -> bool:
@@ -197,6 +286,20 @@ def _parse_stack_trace(exc: BaseException) -> list[dict[str, Any]]:
     return frames
 
 
+def _http_status_code(error: BaseException) -> int | None:
+    """Return the HTTP status code carried by an error, when it has one.
+
+    Provider and HTTP clients attach the server's response status either directly
+    on the exception (``status_code``) or on an attached ``response`` object.
+    """
+    status_code = getattr(error, "status_code", None)
+    if status_code is None:
+        status_code = getattr(getattr(error, "response", None), "status_code", None)
+    if type(status_code) is int and 100 <= status_code <= 599:
+        return status_code
+    return None
+
+
 def _safe_exception_value(error: BaseException) -> str:
     """Describe an SDK failure without including exception or response content."""
     if isinstance(error, _EXCEPTION_GROUP_TYPES):
@@ -204,10 +307,8 @@ def _safe_exception_value(error: BaseException) -> str:
         return f"Unhandled SDK exception group ({child_count} sub-exceptions)"
 
     details = []
-    status_code = getattr(error, "status_code", None)
-    if status_code is None:
-        status_code = getattr(getattr(error, "response", None), "status_code", None)
-    if type(status_code) is int and 100 <= status_code <= 599:
+    status_code = _http_status_code(error)
+    if status_code is not None:
         details.append(f"HTTP {status_code}")
 
     error_code = getattr(error, "error_code", None) or getattr(error, "code", None)
@@ -349,6 +450,22 @@ def _has_optional_integration_frame(exc_value) -> bool:
     return False
 
 
+def _missing_module_name(exc_value: BaseException) -> str:
+    """Return the name of the module an import error could not resolve.
+
+    Native import failures populate ``ImportError.name``, but re-raised or
+    manually constructed errors (and some lazy-import shims) leave it unset while
+    still carrying the canonical ``No module named '<module>'`` message. Falling
+    back to the message keeps optional-dependency classification working for
+    those, so e.g. a missing ``llama_index`` is still recognized as optional.
+    """
+    name = getattr(exc_value, "name", None)
+    if name:
+        return name
+    match = _NO_MODULE_NAMED.search(str(exc_value))
+    return match.group(1) if match else ""
+
+
 def _is_optional_integration_entrypoint_missing(missing: str) -> bool:
     """Check whether the missing module is a public optional integration entrypoint."""
     if missing in _OPTIONAL_INTEGRATION_PACKAGES:
@@ -381,7 +498,10 @@ def _is_optional_dependency_error(exc_type, exc_value, seen: set[int] | None = N
 
     # Name of the module that could not be imported, when available
     # (e.g. "blaxel.openai.model", "agents", "opentelemetry.exporter.otlp").
-    missing = getattr(exc_value, "name", None) or ""
+    # Falls back to the message so a re-raised import error with no ``name`` --
+    # e.g. ModuleNotFoundError("No module named 'llama_index'") -- is still
+    # classified instead of leaking to Sentry as an SDK bug.
+    missing = _missing_module_name(exc_value)
 
     # 1) A public optional integration entrypoint itself is unavailable -- e.g.
     #    a stripped/partial install missing ``blaxel/openai/model.py``,
@@ -415,13 +535,62 @@ def _is_optional_dependency_error(exc_type, exc_value, seen: set[int] | None = N
     return False
 
 
+def _is_pass_through_provider_error(exc_value: BaseException) -> bool:
+    """Check if the exception is a downstream provider/API response, not an SDK bug.
+
+    The SDK's model and tool integrations forward requests to provider clients
+    (Anthropic, OpenAI, ...). When a provider rejects a request -- an invalid or
+    unavailable model, bad parameters, authentication, rate limiting, or a
+    provider outage -- its client raises an HTTP status error that unwinds through
+    the SDK's thin wrapper frame. The status code proves the failure came from a
+    server response rather than SDK logic, and the raising frame lives outside the
+    SDK, so this is a user-configuration or downstream-service problem that should
+    not be reported as an SDK defect.
+    """
+    if _http_status_code(exc_value) is None:
+        return False
+    return not _was_raised_in_sdk(exc_value)
+
+
+def _is_network_error(exc_type) -> bool:
+    """Whether the exception is a transport/network failure, not an SDK defect."""
+    return issubclass(exc_type, _NETWORK_ERROR_TYPES)
+
+
+def _is_server_response_error(exc_value: BaseException) -> bool:
+    """Check whether the exception is a typed Blaxel API error, not an SDK defect.
+
+    ``BlaxelError`` and its subclasses -- ``UnexpectedStatus`` and the other HTTP
+    status errors (``APIStatusError``/``ConflictError``/``RateLimitError``), the
+    resource ``*APIError`` wrappers, and the legacy ``ResponseError`` -- are raised
+    deliberately to hand the caller a server response (an authorization failure, a
+    404, a 409 conflict, a rate limit, an undocumented status, ...) or an expected
+    operational condition. An uncaught one means the caller did not handle a server
+    response; that is an application concern, not a defect in the installed SDK.
+    Reporting it floods the SDK's error tracker with app-level noise (e.g. HTTP
+    403). Genuine SDK bugs still raise ``TypeError``/``KeyError``/``AttributeError``
+    and keep being reported, so this cannot hide a real defect.
+    """
+    return isinstance(exc_value, BlaxelError)
+
+
 def _should_capture_unhandled_exception(exc_type, exc_value) -> bool:
     """Return whether an unhandled exception represents an SDK failure."""
     if not exc_type or exc_value is None or not _is_from_sdk(exc_value):
         return False
-    if issubclass(exc_type, _IGNORED_EXCEPTIONS):
+    if issubclass(exc_type, _IGNORED_EXCEPTIONS) or issubclass(
+        exc_type, _USER_CONFIGURATION_EXCEPTIONS
+    ):
         return False
-    return not _is_optional_dependency_error(exc_type, exc_value)
+    if _is_server_response_error(exc_value):
+        return False
+    if _is_network_error(exc_type):
+        return False
+    if issubclass(exc_type, _EXPECTED_RESPONSE_DECODE_EXCEPTIONS):
+        return False
+    if _is_optional_dependency_error(exc_type, exc_value):
+        return False
+    return not _is_pass_through_provider_error(exc_value)
 
 
 def _filter_reportable_exception(exc_value: BaseException) -> BaseException | None:

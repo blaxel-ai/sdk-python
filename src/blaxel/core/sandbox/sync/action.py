@@ -3,7 +3,7 @@ import httpx
 from ...common.internal import get_forced_url, get_global_unique_hash
 from ...common.settings import settings
 from ..client.client import Client
-from ..types import ResponseError, SandboxConfiguration
+from ..types import SandboxConfiguration, response_error
 
 
 class SyncSandboxAction:
@@ -76,4 +76,4 @@ class SyncSandboxAction:
 
     def handle_response_error(self, response: httpx.Response):
         if not response.is_success:
-            raise ResponseError(response)
+            raise response_error(response)

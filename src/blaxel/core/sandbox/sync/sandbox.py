@@ -42,6 +42,7 @@ from ...client.models.error import Error
 from ...client.models.sandbox_error import SandboxError
 from ...client.pagination import PaginatedList, make_paginated_list, normalize_cursor
 from ...client.types import UNSET, Unset
+from ...common.backoff import ARCHIVE_POLL_MAX_INTERVAL_SECONDS, poll_delay_seconds
 from ...common.settings import settings
 from ..default.sandbox import (
     ARCHIVE_ENTRY_MAX_WAIT_MS,
@@ -49,22 +50,22 @@ from ..default.sandbox import (
     ARCHIVE_MAX_WAIT_MS,
     ARCHIVE_WAIT_POLL_MS,
     ARCHIVING_STATUSES,
-    CREATE_AUTH_RETRIES,
     UNARCHIVE_ENTRY_STATUS,
     UNARCHIVING_STATUSES,
     EnvUpdate,
     SandboxAPIError,
     _background_creation_name,
-    _create_auth_retry_delay,
     _create_body,
-    _create_error_message,
+    _create_deadline,
+    _create_error,
+    _create_retry_delay,
     _creation_client,
     _creation_poll_delay,
     _CreationWait,
-    _error_status,
-    _is_transient_create_auth_failure,
+    _explain_create_error,
     _notify_region_unset,
     _raise_if_creation_timeout,
+    _request_sent_at,
     _sandbox_name,
     _status_of,
     _unwrap_response,
@@ -141,7 +142,7 @@ def create_sandbox(
 
     Same as the async ``create_sandbox`` of ``blaxel.core.sandbox.default.sandbox``.
     """
-    sent_at = time.time()
+    sent_at = _request_sent_at()
     try:
         response = create_sandbox_detailed(
             client=client, body=body, create_if_not_exist=create_if_not_exist
@@ -196,8 +197,17 @@ class _SyncSandboxCallDescriptor:
         deadline = time.monotonic() + max_wait / 1000
         entry_deadline = time.monotonic() + min(ARCHIVE_ENTRY_MAX_WAIT_MS, max_wait) / 1000
         started = False
+        attempt = 0
         while True:
-            time.sleep(interval / 1000)
+            if started:
+                attempt += 1
+            remaining = max(deadline - time.monotonic(), 0.0)
+            time.sleep(
+                min(
+                    poll_delay_seconds(attempt, interval / 1000, ARCHIVE_POLL_MAX_INTERVAL_SECONDS),
+                    remaining,
+                )
+            )
             response = get_sandbox(sandbox_name, client=client)
             sandbox = _unwrap_response(response, f"read sandbox {sandbox_name}")
             status = _status_of(sandbox)
@@ -625,6 +635,13 @@ class SyncSandboxInstance:
                 details. Also when a creation waited for ends ``FAILED`` (code
                 ``DEPLOYMENT_FAILED``, with the recorded reason) or is still not
                 ready after ``CREATION_WAIT_MAX_SECONDS``.
+            blaxel.core.client.errors.QuotaExceededError: HTTP 429
+                QUOTA_EXCEEDED. Not retryable until usage drops or the quota is
+                raised; it is not a RateLimitError.
+            blaxel.core.client.errors.RateLimitError: HTTP 429 rate limit
+                (WORKSPACE_RATE_LIMIT_EXCEEDED, REGION_RATE_LIMIT_EXCEEDED
+                or the older RATE_LIMIT_EXCEEDED). Check ``retryable`` and
+                ``retry_after_seconds`` before trying again.
             blaxel.core.client.errors.UnexpectedStatus: For a status the API
                 does not document for this call.
 
@@ -785,6 +802,7 @@ class SyncSandboxInstance:
             drives.start()
         try:
             body = _create_body(sandbox)
+            deadline = _create_deadline(timeout)
             attempts = 0
             while True:
                 attempts += 1
@@ -802,23 +820,21 @@ class SyncSandboxInstance:
                             )
                 except client_errors.UnexpectedStatus as e:
                     _raise_if_creation_timeout(e, _sandbox_name(sandbox), timeout)
-                    if attempts > CREATE_AUTH_RETRIES or not _is_transient_create_auth_failure(e):
+                    delay = _create_retry_delay(e, attempts, deadline)
+                    if delay is None:
+                        _explain_create_error(e, _sandbox_name(sandbox), attempts)
                         raise
                 else:
-                    if attempts > CREATE_AUTH_RETRIES or not _is_transient_create_auth_failure(
-                        response
-                    ):
+                    delay = _create_retry_delay(response, attempts, deadline)
+                    if delay is None:
                         break
                 logger.debug("Sandbox creation hit a transient authentication failure, retrying")
-                time.sleep(_create_auth_retry_delay(attempts))
+                time.sleep(delay)
 
             # Check if response is an error
             if isinstance(response, SandboxError):
                 _raise_if_creation_timeout(response, _sandbox_name(sandbox), timeout)
-                status_code = _error_status(response)
-                code = response.code if response.code else None
-                message = _create_error_message(response, _sandbox_name(sandbox), attempts)
-                raise SandboxAPIError(message, status_code=status_code, code=code, error=response)
+                raise _create_error(response, _sandbox_name(sandbox), attempts)
 
             if create_if_not_exist:
                 # The sandbox already holding the name comes back as is, whatever it was
@@ -1347,6 +1363,12 @@ SyncSandboxInstance.archive = _SyncSandboxCallDescriptor(
     saved processes start again from their configuration when the sandbox is
     unarchived. The export runs in the background: this waits until the sandbox
     is ARCHIVED, pass ``wait=False`` to return as soon as it is launched.
+
+    ``max_wait`` (ms, default 30 minutes) bounds the wait. ``interval`` (ms,
+    default 2 seconds) is the delay between status reads until the operation
+    starts; later reads back off to at most 10 seconds (or ``interval`` if
+    larger) plus a random jitter of up to one ``interval``, never below
+    ``interval``.
     """,
 )
 SyncSandboxInstance.unarchive = _SyncSandboxCallDescriptor(
@@ -1362,5 +1384,11 @@ SyncSandboxInstance.unarchive = _SyncSandboxCallDescriptor(
     filesystem is written back over its image. This waits until the restore is
     done and the saved processes are running again; pass ``wait=False`` to return
     while the sandbox is still UNARCHIVING.
+
+    ``max_wait`` (ms, default 30 minutes) bounds the wait. ``interval`` (ms,
+    default 2 seconds) is the delay between status reads until the operation
+    starts; later reads back off to at most 10 seconds (or ``interval`` if
+    larger) plus a random jitter of up to one ``interval``, never below
+    ``interval``.
     """,
 )
