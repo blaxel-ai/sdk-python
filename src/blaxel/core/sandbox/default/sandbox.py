@@ -1258,6 +1258,7 @@ class SandboxInstance:
                     in (sandbox if isinstance(sandbox, dict) else sandbox.__dict__)
                     or "labels" in (sandbox if isinstance(sandbox, dict) else sandbox.__dict__)
                     or "external_id" in (sandbox if isinstance(sandbox, dict) else sandbox.__dict__)
+                    or "externalId" in (sandbox if isinstance(sandbox, dict) else sandbox.__dict__)
                     or "termination_grace_period_seconds"
                     in (sandbox if isinstance(sandbox, dict) else sandbox.__dict__)
                     or "standby_grace_period_seconds"
@@ -1518,11 +1519,8 @@ class SandboxInstance:
         )
 
         if isinstance(response, Error):
-            status_code = response.code if response.code is not UNSET else None
-            message = response.message if response.message is not UNSET else response.error
-            raise SandboxAPIError(
-                message, status_code=status_code, code=response.error, error=response
-            )
+            # The status of the HTTP response when the body has none.
+            raise SandboxAPIError._from_error(response)
 
         if response is None:
             raise SandboxAPIError(f"No sandbox holds external ID '{external_id}'", status_code=404)
@@ -1567,7 +1565,7 @@ class SandboxInstance:
                 client=client,
                 cursor=normalize_cursor(page_cursor),
                 limit=limit,
-                external_id=external_id or UNSET,
+                **({"external_id": external_id} if external_id else {}),
             )
             if isinstance(response, Error):
                 status_code = response.code if response.code is not UNSET else None
