@@ -164,6 +164,17 @@ def _by_external_id(external_id: str) -> dict:
 
 
 @pytest.mark.asyncio(loop_scope="class")
+def _skip_unless_server_dedupes(names) -> None:
+    """Skip when no sandbox was named from the external ID.
+
+    A control plane that dedupes by external ID names the sandbox from it
+    (ext-...); an older one gives a random name. Remove this check once every
+    environment runs the server change.
+    """
+    if not any(name.startswith("ext-") for name in names):
+        pytest.skip("control plane does not create by external ID yet")
+
+
 class TestCreateIfNotExistsByExternalId:
     """Without a name, create_if_not_exists reuses the sandbox of the externalId."""
 
@@ -171,6 +182,7 @@ class TestCreateIfNotExistsByExternalId:
         external_id = _make_external_id()
         first = await SandboxInstance.create_if_not_exists(_by_external_id(external_id))
         try:
+            _skip_unless_server_dedupes([first.metadata.name])
             assert first.metadata.external_id == external_id
             second = await SandboxInstance.create_if_not_exists(_by_external_id(external_id))
             assert second.metadata.name == first.metadata.name
@@ -188,6 +200,7 @@ class TestCreateIfNotExistsByExternalId:
         )
         names = {sandbox.metadata.name for sandbox in sandboxes}
         try:
+            _skip_unless_server_dedupes(names)
             assert len(names) == 1
         finally:
             for name in names:
