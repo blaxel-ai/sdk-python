@@ -96,17 +96,13 @@ class VolumeTemplateInstance:
     Example:
         ```python
         template = await VolumeTemplateInstance.create_if_not_exists({
-            "name": "node-modules",
+            "name": "starter-files",
             "source": {
                 "image": "blaxel/base-image:latest",
-                "command": ["sh", "-c", "chown -R 1000:1000 /data"],
-                "size": 10240,
-                "files": [{
-                    "name": "deps.tar.zst",
-                    "url": "https://example.com/deps.tar.zst",
-                    "size": 734003200,
-                    "extract": "tar.zst",
-                }],
+                # Writes the content itself; add "files" (https url, exact
+                # byte size, name, extract) to unpack archives of your own first.
+                "command": ["sh", "-c", "mkdir -p /data/app && echo 'built by the template' > /data/app/README.txt"],
+                "size": 1024,
             },
         })
         ```
