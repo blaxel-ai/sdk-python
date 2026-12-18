@@ -16,6 +16,7 @@ def _get_kwargs(
     *,
     count_resources: bool | Unset = False,
 ) -> dict[str, Any]:
+
     params: dict[str, Any] = {}
 
     params["countResources"] = count_resources
@@ -41,25 +42,21 @@ def _parse_response(*, client: Client, response: httpx.Response) -> Error | Work
 
     if response.status_code == 401:
         response_401 = errors.parse_error(response, Error.from_dict)
-
         errors.retain_response(response_401, response)
         return response_401
 
     if response.status_code == 403:
         response_403 = errors.parse_error(response, Error.from_dict)
-
         errors.retain_response(response_403, response)
         return response_403
 
     if response.status_code == 404:
         response_404 = errors.parse_error(response, Error.from_dict)
-
         errors.retain_response(response_404, response)
         return response_404
 
     if response.status_code == 500:
         response_500 = errors.parse_error(response, Error.from_dict)
-
         errors.retain_response(response_500, response)
         return response_500
 

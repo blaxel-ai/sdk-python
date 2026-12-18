@@ -46,6 +46,7 @@ class CreateJobExecutionRequest:
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
+
         allow_queue = self.allow_queue
 
         env: dict[str, Any] | Unset = UNSET
@@ -98,9 +99,7 @@ class CreateJobExecutionRequest:
 
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T | None:
-        from ..models.create_job_execution_request_env import (
-            CreateJobExecutionRequestEnv,  # noqa: PLC0415
-        )
+        from ..models.create_job_execution_request_env import CreateJobExecutionRequestEnv  # noqa: PLC0415
         from ..models.create_job_execution_request_tasks_item import (
             CreateJobExecutionRequestTasksItem,
         )  # noqa: PLC0415

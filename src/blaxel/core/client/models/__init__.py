@@ -18,6 +18,7 @@ from .changelog_entry import ChangelogEntry
 from .changelog_response import ChangelogResponse
 from .check_workspace_availability_body import CheckWorkspaceAvailabilityBody
 from .cleanup_images_response_200 import CleanupImagesResponse200
+from .cleanup_images_response_200_images_item import CleanupImagesResponse200ImagesItem
 from .configuration import Configuration
 from .continent import Continent
 from .core_event import CoreEvent
@@ -49,6 +50,9 @@ from .delete_drive_response_200 import DeleteDriveResponse200
 from .delete_sandbox_preview_token_response_200 import DeleteSandboxPreviewTokenResponse200
 from .delete_volume_template_version_response_200 import DeleteVolumeTemplateVersionResponse200
 from .delete_workspace_service_account_response_200 import DeleteWorkspaceServiceAccountResponse200
+from .delete_workspace_service_account_response_200_revoked import (
+    DeleteWorkspaceServiceAccountResponse200Revoked,
+)
 from .drive import Drive
 from .drive_list import DriveList
 from .drive_permission import DrivePermission
@@ -94,7 +98,38 @@ from .get_workspace_features_response_200_features import GetWorkspaceFeaturesRe
 from .get_workspace_service_accounts_response_200_item import (
     GetWorkspaceServiceAccountsResponse200Item,
 )
+from .github_runner_analytics import GithubRunnerAnalytics
+from .github_runner_analytics_day import GithubRunnerAnalyticsDay
+from .github_runner_analytics_totals import GithubRunnerAnalyticsTotals
+from .github_runner_binding import GithubRunnerBinding
 from .github_runner_config import GithubRunnerConfig
+from .github_runner_current_job import GithubRunnerCurrentJob
+from .github_runner_duration_bucket import GithubRunnerDurationBucket
+from .github_runner_duration_bucket_label import GithubRunnerDurationBucketLabel
+from .github_runner_failing_job import GithubRunnerFailingJob
+from .github_runner_job import GithubRunnerJob
+from .github_runner_job_list import GithubRunnerJobList
+from .github_runner_job_log import GithubRunnerJobLog
+from .github_runner_job_log_state import GithubRunnerJobLogState
+from .github_runner_job_start_attempt import GithubRunnerJobStartAttempt
+from .github_runner_job_status import GithubRunnerJobStatus
+from .github_runner_job_step import GithubRunnerJobStep
+from .github_runner_label_size import GithubRunnerLabelSize
+from .github_runner_phase_percentiles import GithubRunnerPhasePercentiles
+from .github_runner_queue_phases import GithubRunnerQueuePhases
+from .github_runner_run import GithubRunnerRun
+from .github_runner_run_conclusion import GithubRunnerRunConclusion
+from .github_runner_run_list import GithubRunnerRunList
+from .github_runner_run_status import GithubRunnerRunStatus
+from .github_runner_sandbox import GithubRunnerSandbox
+from .github_runner_sandbox_list import GithubRunnerSandboxList
+from .github_runner_setup import GithubRunnerSetup
+from .github_runner_setup_installation import GithubRunnerSetupInstallation
+from .github_runner_setup_installation_account_type import GithubRunnerSetupInstallationAccountType
+from .github_runner_setup_installation_repository_selection import (
+    GithubRunnerSetupInstallationRepositorySelection,
+)
+from .github_runner_slow_job import GithubRunnerSlowJob
 from .group_workspace_mapping import GroupWorkspaceMapping
 from .group_workspace_mapping_role import GroupWorkspaceMappingRole
 from .image import Image
@@ -253,6 +288,7 @@ from .sandbox_definition import SandboxDefinition
 from .sandbox_definition_categories_item import SandboxDefinitionCategoriesItem
 from .sandbox_error import SandboxError
 from .sandbox_error_details import SandboxErrorDetails
+from .sandbox_fork_origin import SandboxForkOrigin
 from .sandbox_fork_request import SandboxForkRequest
 from .sandbox_fork_response import SandboxForkResponse
 from .sandbox_fork_response_type import SandboxForkResponseType
@@ -311,6 +347,9 @@ from .volume_list import VolumeList
 from .volume_spec import VolumeSpec
 from .volume_state import VolumeState
 from .volume_template import VolumeTemplate
+from .volume_template_source import VolumeTemplateSource
+from .volume_template_source_file import VolumeTemplateSourceFile
+from .volume_template_source_file_extract import VolumeTemplateSourceFileExtract
 from .volume_template_spec import VolumeTemplateSpec
 from .volume_template_state import VolumeTemplateState
 from .volume_template_state_status import VolumeTemplateStateStatus
@@ -349,6 +388,7 @@ __all__ = (
     "ChangelogResponse",
     "CheckWorkspaceAvailabilityBody",
     "CleanupImagesResponse200",
+    "CleanupImagesResponse200ImagesItem",
     "Configuration",
     "Continent",
     "CoreEvent",
@@ -378,6 +418,7 @@ __all__ = (
     "DeleteSandboxPreviewTokenResponse200",
     "DeleteVolumeTemplateVersionResponse200",
     "DeleteWorkspaceServiceAccountResponse200",
+    "DeleteWorkspaceServiceAccountResponse200Revoked",
     "Drive",
     "DriveList",
     "DrivePermission",
@@ -421,7 +462,36 @@ __all__ = (
     "GetWorkspaceFeaturesResponse200",
     "GetWorkspaceFeaturesResponse200Features",
     "GetWorkspaceServiceAccountsResponse200Item",
+    "GithubRunnerAnalytics",
+    "GithubRunnerAnalyticsDay",
+    "GithubRunnerAnalyticsTotals",
+    "GithubRunnerBinding",
     "GithubRunnerConfig",
+    "GithubRunnerCurrentJob",
+    "GithubRunnerDurationBucket",
+    "GithubRunnerDurationBucketLabel",
+    "GithubRunnerFailingJob",
+    "GithubRunnerJob",
+    "GithubRunnerJobList",
+    "GithubRunnerJobLog",
+    "GithubRunnerJobLogState",
+    "GithubRunnerJobStartAttempt",
+    "GithubRunnerJobStatus",
+    "GithubRunnerJobStep",
+    "GithubRunnerLabelSize",
+    "GithubRunnerPhasePercentiles",
+    "GithubRunnerQueuePhases",
+    "GithubRunnerRun",
+    "GithubRunnerRunConclusion",
+    "GithubRunnerRunList",
+    "GithubRunnerRunStatus",
+    "GithubRunnerSandbox",
+    "GithubRunnerSandboxList",
+    "GithubRunnerSetup",
+    "GithubRunnerSetupInstallation",
+    "GithubRunnerSetupInstallationAccountType",
+    "GithubRunnerSetupInstallationRepositorySelection",
+    "GithubRunnerSlowJob",
     "GroupWorkspaceMapping",
     "GroupWorkspaceMappingRole",
     "Image",
@@ -578,6 +648,7 @@ __all__ = (
     "SandboxDefinitionCategoriesItem",
     "SandboxError",
     "SandboxErrorDetails",
+    "SandboxForkOrigin",
     "SandboxForkRequest",
     "SandboxForkResponse",
     "SandboxForkResponseType",
@@ -636,6 +707,9 @@ __all__ = (
     "VolumeSpec",
     "VolumeState",
     "VolumeTemplate",
+    "VolumeTemplateSource",
+    "VolumeTemplateSourceFile",
+    "VolumeTemplateSourceFileExtract",
     "VolumeTemplateSpec",
     "VolumeTemplateState",
     "VolumeTemplateStateStatus",

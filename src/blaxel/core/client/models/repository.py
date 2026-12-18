@@ -16,15 +16,21 @@ class Repository:
     """Repository
 
     Attributes:
+        linked_by (str | Unset): User who linked this GitHub repository. Set by the server once it has checked that this
+            user can reach the repository through the Blaxel GitHub App; pushes to the repository only deploy an agent whose
+            link has one. Any value sent by a client is ignored.
         type_ (str | Unset): Repository type Example: github.
         url (str | Unset): Repository URL Example: https://github.com/my-org/my-agent.
     """
 
+    linked_by: str | Unset = UNSET
     type_: str | Unset = UNSET
     url: str | Unset = UNSET
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
+        linked_by = self.linked_by
+
         type_ = self.type_
 
         url = self.url
@@ -32,6 +38,8 @@ class Repository:
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
         field_dict.update({})
+        if linked_by is not UNSET:
+            field_dict["linkedBy"] = linked_by
         if type_ is not UNSET:
             field_dict["type"] = type_
         if url is not UNSET:
@@ -44,11 +52,14 @@ class Repository:
         if not src_dict:
             return None
         d = dict(src_dict)
+        linked_by = d.pop("linkedBy", d.pop("linked_by", UNSET))
+
         type_ = d.pop("type", d.pop("type_", UNSET))
 
         url = d.pop("url", UNSET)
 
         repository = cls(
+            linked_by=linked_by,
             type_=type_,
             url=url,
         )

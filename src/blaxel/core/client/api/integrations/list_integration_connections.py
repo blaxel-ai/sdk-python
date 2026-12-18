@@ -14,6 +14,7 @@ def _get_kwargs(
     *,
     external_id: str | Unset = UNSET,
 ) -> dict[str, Any]:
+
     params: dict[str, Any] = {}
 
     params["externalId"] = external_id
@@ -44,19 +45,16 @@ def _parse_response(
 
     if response.status_code == 401:
         response_401 = errors.parse_error(response, Error.from_dict)
-
         errors.retain_response(response_401, response)
         return response_401
 
     if response.status_code == 403:
         response_403 = errors.parse_error(response, Error.from_dict)
-
         errors.retain_response(response_403, response)
         return response_403
 
     if response.status_code == 500:
         response_500 = errors.parse_error(response, Error.from_dict)
-
         errors.retain_response(response_500, response)
         return response_500
 

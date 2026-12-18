@@ -14,6 +14,7 @@ def _get_kwargs(
     sandbox_name: str,
     preview_name: str,
 ) -> dict[str, Any]:
+
     _kwargs: dict[str, Any] = {
         "method": "get",
         "url": "/sandboxes/{sandbox_name}/previews/{preview_name}/tokens".format(

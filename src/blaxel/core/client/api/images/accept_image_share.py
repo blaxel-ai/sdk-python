@@ -15,6 +15,7 @@ def _get_kwargs(
     *,
     force: bool | Unset = UNSET,
 ) -> dict[str, Any]:
+
     params: dict[str, Any] = {}
 
     params["force"] = force

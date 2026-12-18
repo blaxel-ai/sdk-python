@@ -66,6 +66,7 @@ class SandboxDefinition:
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
+
         categories: list[dict[str, Any]] | Unset = UNSET
         if not isinstance(self.categories, Unset):
             categories = []
@@ -168,9 +169,7 @@ class SandboxDefinition:
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T | None:
         from ..models.port import Port  # noqa: PLC0415
         from ..models.sandbox_creation_options import SandboxCreationOptions  # noqa: PLC0415
-        from ..models.sandbox_definition_categories_item import (
-            SandboxDefinitionCategoriesItem,  # noqa: PLC0415
-        )
+        from ..models.sandbox_definition_categories_item import SandboxDefinitionCategoriesItem  # noqa: PLC0415
 
         if not src_dict:
             return None

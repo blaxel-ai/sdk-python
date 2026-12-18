@@ -26,6 +26,7 @@ class GetDriveJwksResponse200:
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
+
         keys: list[dict[str, Any]] | Unset = UNSET
         if not isinstance(self.keys, Unset):
             keys = []
@@ -46,9 +47,7 @@ class GetDriveJwksResponse200:
 
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T | None:
-        from ..models.get_drive_jwks_response_200_keys_item import (
-            GetDriveJwksResponse200KeysItem,  # noqa: PLC0415
-        )
+        from ..models.get_drive_jwks_response_200_keys_item import GetDriveJwksResponse200KeysItem  # noqa: PLC0415
 
         if not src_dict:
             return None

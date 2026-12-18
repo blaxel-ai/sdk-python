@@ -44,6 +44,7 @@ class Integration:
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
+
         additional_infos: dict[str, Any] | Unset = UNSET
         if (
             self.additional_infos
@@ -124,9 +125,7 @@ class Integration:
 
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T | None:
-        from ..models.integration_additional_infos import (
-            IntegrationAdditionalInfos,  # noqa: PLC0415
-        )
+        from ..models.integration_additional_infos import IntegrationAdditionalInfos  # noqa: PLC0415
         from ..models.integration_endpoints import IntegrationEndpoints  # noqa: PLC0415
         from ..models.integration_headers import IntegrationHeaders  # noqa: PLC0415
         from ..models.integration_organization import IntegrationOrganization  # noqa: PLC0415

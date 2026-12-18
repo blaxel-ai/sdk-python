@@ -12,13 +12,14 @@ T = TypeVar("T", bound="SandboxScheduleInputEnv")
 @_attrs_define
 class SandboxScheduleInputEnv:
     """Environment variables to set for the process. May contain secrets, so values are encrypted at rest and masked in API
-    responses unless an admin requests show_secrets=true.
+    responses.
 
     """
 
     additional_properties: dict[str, str] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
+
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
 

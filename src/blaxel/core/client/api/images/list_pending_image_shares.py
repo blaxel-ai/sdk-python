@@ -14,6 +14,7 @@ def _get_kwargs(
     *,
     direction: ListPendingImageSharesDirection | Unset = UNSET,
 ) -> dict[str, Any]:
+
     params: dict[str, Any] = {}
 
     json_direction: str | Unset = UNSET

@@ -28,9 +28,11 @@ class PreviewSpec:
         public (bool | Unset): Whether the preview is public
         region (str | Unset): Region where the preview is deployed, this is readonly
         request_headers (PreviewSpecRequestHeaders | Unset): Those headers will be set in all requests to your preview.
-            This is especially useful to set the Authorization header.
+            This is especially useful to set the Authorization header. At most 20 headers and 8 KiB in total unless your
+            quota allows more; X-Blaxel-* headers are reserved.
         response_headers (PreviewSpecResponseHeaders | Unset): Those headers will be set in all responses of your
-            preview. This is especially useful to set the CORS headers.
+            preview. This is especially useful to set the CORS headers. At most 20 headers and 8 KiB in total unless your
+            quota allows more.
         ttl (str | Unset): Time to live for the preview (e.g., "1h", "24h", "7d"). After this duration, the preview will
             be automatically deleted.
         url (str | Unset): URL of the preview
@@ -49,6 +51,7 @@ class PreviewSpec:
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
+
         custom_domain = self.custom_domain
 
         expires = self.expires
@@ -114,9 +117,7 @@ class PreviewSpec:
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T | None:
         from ..models.preview_spec_request_headers import PreviewSpecRequestHeaders  # noqa: PLC0415
-        from ..models.preview_spec_response_headers import (
-            PreviewSpecResponseHeaders,  # noqa: PLC0415
-        )
+        from ..models.preview_spec_response_headers import PreviewSpecResponseHeaders  # noqa: PLC0415
 
         if not src_dict:
             return None

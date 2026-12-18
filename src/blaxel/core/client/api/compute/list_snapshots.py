@@ -20,6 +20,7 @@ def _get_kwargs(
     q: str | Unset = UNSET,
     anchor: ListSnapshotsAnchor | Unset = UNSET,
 ) -> dict[str, Any]:
+
     params: dict[str, Any] = {}
 
     params["cursor"] = cursor
@@ -61,7 +62,6 @@ def _parse_response(
 
     if response.status_code == 500:
         response_500 = errors.parse_error(response, Error.from_dict)
-
         errors.retain_response(response_500, response)
         return response_500
 

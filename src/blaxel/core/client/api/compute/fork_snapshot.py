@@ -47,13 +47,11 @@ def _parse_response(
 
     if response.status_code == 404:
         response_404 = errors.parse_error(response, Error.from_dict)
-
         errors.retain_response(response_404, response)
         return response_404
 
     if response.status_code == 500:
         response_500 = errors.parse_error(response, Error.from_dict)
-
         errors.retain_response(response_500, response)
         return response_500
 

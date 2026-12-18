@@ -20,6 +20,7 @@ def _get_kwargs(
     sandbox: str | Unset = UNSET,
     type_: ListSchedulesType | Unset = UNSET,
 ) -> dict[str, Any]:
+
     params: dict[str, Any] = {}
 
     params["limit"] = limit

@@ -14,6 +14,7 @@ from ...types import Response
 def _get_kwargs(
     sandbox_name: str,
 ) -> dict[str, Any]:
+
     _kwargs: dict[str, Any] = {
         "method": "get",
         "url": "/sandboxes/{sandbox_name}/snapshots".format(
@@ -41,7 +42,6 @@ def _parse_response(
 
     if response.status_code == 404:
         response_404 = errors.parse_error(response, Error.from_dict)
-
         errors.retain_response(response_404, response)
         return response_404
 

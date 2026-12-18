@@ -12,6 +12,7 @@ from ...types import Response
 def _get_kwargs(
     sub_or_email: str,
 ) -> dict[str, Any]:
+
     _kwargs: dict[str, Any] = {
         "method": "delete",
         "url": "/users/{sub_or_email}".format(

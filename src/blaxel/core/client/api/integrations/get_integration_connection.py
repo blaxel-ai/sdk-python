@@ -14,6 +14,7 @@ from ...types import Response
 def _get_kwargs(
     connection_name: str,
 ) -> dict[str, Any]:
+
     _kwargs: dict[str, Any] = {
         "method": "get",
         "url": "/integrations/connections/{connection_name}".format(
@@ -34,25 +35,21 @@ def _parse_response(
 
     if response.status_code == 401:
         response_401 = errors.parse_error(response, Error.from_dict)
-
         errors.retain_response(response_401, response)
         return response_401
 
     if response.status_code == 403:
         response_403 = errors.parse_error(response, Error.from_dict)
-
         errors.retain_response(response_403, response)
         return response_403
 
     if response.status_code == 404:
         response_404 = errors.parse_error(response, Error.from_dict)
-
         errors.retain_response(response_404, response)
         return response_404
 
     if response.status_code == 500:
         response_500 = errors.parse_error(response, Error.from_dict)
-
         errors.retain_response(response_500, response)
         return response_500
 

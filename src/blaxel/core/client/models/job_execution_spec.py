@@ -41,6 +41,7 @@ class JobExecutionSpec:
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
+
         env_override: dict[str, Any] | Unset = UNSET
         if (
             self.env_override
@@ -93,9 +94,7 @@ class JobExecutionSpec:
 
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T | None:
-        from ..models.job_execution_spec_env_override import (
-            JobExecutionSpecEnvOverride,  # noqa: PLC0415
-        )
+        from ..models.job_execution_spec_env_override import JobExecutionSpecEnvOverride  # noqa: PLC0415
         from ..models.job_execution_task import JobExecutionTask  # noqa: PLC0415
 
         if not src_dict:

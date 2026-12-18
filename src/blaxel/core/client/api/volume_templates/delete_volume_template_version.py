@@ -16,6 +16,7 @@ def _get_kwargs(
     volume_template_name: str,
     version_name: str,
 ) -> dict[str, Any]:
+
     _kwargs: dict[str, Any] = {
         "method": "delete",
         "url": "/volume_templates/{volume_template_name}/versions/{version_name}".format(
