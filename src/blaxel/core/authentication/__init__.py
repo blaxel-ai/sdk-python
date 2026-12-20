@@ -91,6 +91,8 @@ def get_credentials() -> CredentialsType | None:
                     access_token=credentials.get("access_token"),
                     device_code=credentials.get("device_code"),
                     expires_in=credentials.get("expires_in"),
+                    baseten_access_token=os.environ.get("BL_BASETEN_ACCESS_TOKEN")
+                    or credentials.get("baseten_access_token"),
                 )
 
         return None

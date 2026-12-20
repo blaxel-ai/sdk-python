@@ -25,6 +25,9 @@ class CredentialsType(BaseModel):
     device_code: str | None = Field(default=None, description="The device code")
     expires_in: int | None = Field(default=None, description="The expiration time")
     workspace: str | None = Field(default=None, description="The workspace")
+    baseten_access_token: str | None = Field(
+        default=None, description="The short-lived Baseten access token from bl login"
+    )
 
 
 class BlaxelAuth(Auth):

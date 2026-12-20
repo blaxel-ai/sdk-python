@@ -9,10 +9,13 @@ import json
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Dict, Generator
+from urllib.parse import urlsplit
 
 from httpx import Request, Response, post
 
 from .types import BlaxelAuth, CredentialsType
+
+BASETEN_AUTHORIZATION_HEADER = "X-Baseten-Authorization"
 
 
 @dataclass
@@ -146,7 +149,15 @@ class DeviceMode(BlaxelAuth):
 
         request.headers["X-Blaxel-Authorization"] = f"Bearer {self.credentials.access_token}"
         request.headers["X-Blaxel-Workspace"] = workspace
+        baseten_token = self.credentials.baseten_access_token
+        if baseten_token and self._is_api_request(request):
+            request.headers[BASETEN_AUTHORIZATION_HEADER] = f"Bearer {baseten_token}"
         yield request
+
+    def _is_api_request(self, request: Request) -> bool:
+        # The Baseten token goes to the Blaxel API only, never to sandboxes or workloads.
+        api = urlsplit(self.base_url)
+        return request.url.scheme == api.scheme and request.url.netloc.decode() == api.netloc
 
     def do_refresh(self) -> Exception | None:
         """
@@ -183,6 +194,8 @@ class DeviceMode(BlaxelAuth):
                 refresh_token=finalize_response.refresh_token,
                 expires_in=finalize_response.expires_in,
                 device_code=self.credentials.device_code,
+                # A refresh never returns a Baseten token: keep the one from bl login.
+                baseten_access_token=self.credentials.baseten_access_token,
             )
 
             self.credentials = creds
