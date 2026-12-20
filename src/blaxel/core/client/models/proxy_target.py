@@ -9,6 +9,7 @@ from attrs import field as _attrs_field
 from ..types import UNSET, Unset
 
 if TYPE_CHECKING:
+    from ..models.proxy_standby import ProxyStandby
     from ..models.proxy_target_body import ProxyTargetBody
     from ..models.proxy_target_headers import ProxyTargetHeaders
     from ..models.proxy_target_secrets import ProxyTargetSecrets
@@ -33,12 +34,16 @@ class ProxyTarget:
             secrets (ProxyTargetSecrets | Unset): Named secret values for this routing rule, referenced in headers/body via
                 {{SECRET:name}}. Stored encrypted at rest. Write-only: never returned in API responses. Example: {"stripe-key":
                 "sk-live-abc123..."}.
+            standby (ProxyStandby | Unset): Standby behavior applied by the platform proxy while a matching request waits on
+                its upstream response headers. Preview: requires the sandbox-standby feature on the workspace (listed by GET
+                /features once enabled).
     """
 
     body: ProxyTargetBody | Unset = UNSET
     destinations: list[str] | Unset = UNSET
     headers: ProxyTargetHeaders | Unset = UNSET
     secrets: ProxyTargetSecrets | Unset = UNSET
+    standby: ProxyStandby | Unset = UNSET
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -72,6 +77,16 @@ class ProxyTarget:
         elif self.secrets and isinstance(self.secrets, dict):
             secrets = self.secrets
 
+        standby: dict[str, Any] | Unset = UNSET
+        if (
+            self.standby
+            and not isinstance(self.standby, Unset)
+            and not isinstance(self.standby, dict)
+        ):
+            standby = self.standby.to_dict()
+        elif self.standby and isinstance(self.standby, dict):
+            standby = self.standby
+
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
         field_dict.update({})
@@ -83,11 +98,14 @@ class ProxyTarget:
             field_dict["headers"] = headers
         if secrets is not UNSET:
             field_dict["secrets"] = secrets
+        if standby is not UNSET:
+            field_dict["standby"] = standby
 
         return field_dict
 
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T | None:
+        from ..models.proxy_standby import ProxyStandby  # noqa: PLC0415
         from ..models.proxy_target_body import ProxyTargetBody  # noqa: PLC0415
         from ..models.proxy_target_headers import ProxyTargetHeaders  # noqa: PLC0415
         from ..models.proxy_target_secrets import ProxyTargetSecrets  # noqa: PLC0415
@@ -118,11 +136,19 @@ class ProxyTarget:
         else:
             secrets = ProxyTargetSecrets.from_dict(_secrets)
 
+        _standby = d.pop("standby", UNSET)
+        standby: ProxyStandby | Unset
+        if isinstance(_standby, Unset):
+            standby = UNSET
+        else:
+            standby = ProxyStandby.from_dict(_standby)
+
         proxy_target = cls(
             body=body,
             destinations=destinations,
             headers=headers,
             secrets=secrets,
+            standby=standby,
         )
 
         proxy_target.additional_properties = d

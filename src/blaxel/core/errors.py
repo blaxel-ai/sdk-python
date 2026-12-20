@@ -1,7 +1,12 @@
 """Shared exceptions and the error shapes returned by Blaxel backends."""
 
 import json
-from collections.abc import Mapping, Sequence
+import math
+import re
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from email.utils import format_datetime, parsedate_to_datetime
 from typing import Any, Literal, TypedDict, TypeGuard, TypeVar, Union, overload
 
 import httpx
@@ -15,6 +20,7 @@ BlaxelErrorCode = Literal[
     "WORKSPACE_NOT_FOUND",
     "WORKLOAD_UNAVAILABLE",
     "WORKLOAD_FAILED",
+    "WORKLOAD_DELETED",
     "ROUTING_UNAVAILABLE",
     "AUTHENTICATION_REQUIRED",
     "AUTHENTICATION_FAILED",
@@ -22,6 +28,8 @@ BlaxelErrorCode = Literal[
     "FORBIDDEN",
     "BAD_REQUEST",
     "USAGE_LIMIT_EXCEEDED",
+    # Edge firewall block, answered before the API reads the credential.
+    "REQUEST_BLOCKED",
     # Reserved: defined by the gateway but not currently returned.
     "POLICY_VIOLATION",
     "UPSTREAM_CONNECT_FAILED",
@@ -34,6 +42,20 @@ BlaxelErrorCode = Literal[
     "UNAUTHORIZED_WORKSPACE",
     "AUTHENTICATION_UNAVAILABLE",
     "WORKSPACE_REQUIRED",
+    "WORKSPACE_ACCESS_DENIED",
+    "DRIVE_ACCESS_TOKEN_REQUIRED",
+    "RESOURCE_NOT_FOUND",
+    # Limits: QUOTA_EXCEEDED and the plan, usage, fork and one-only limits are
+    # not retryable; the rate limits, JOB_CAPACITY_EXCEEDED and
+    # BUILD_QUEUE_FULL are.
+    "REQUEST_EXCEEDS_LIMIT",
+    "PLAN_LIMIT_REACHED",
+    "ACCOUNT_SUSPENDED",
+    "FORK_LIMIT_REACHED",
+    "ONLY_ONE_ALLOWED",
+    "JOB_CAPACITY_EXCEEDED",
+    "REGION_RATE_LIMIT_EXCEEDED",
+    "BUILD_QUEUE_FULL",
     # Sandbox creation and fork
     "READ_FAILED",
     "PARSE_FAILED",
@@ -81,15 +103,22 @@ BlaxelErrorCode = Literal[
     "HANDLER_ERROR",
     "INTERNAL_ERROR",
     "UNKNOWN_ERROR",
+    "FEATURE_NOT_ENABLED",
 ]
 BlaxelErrorCodeValue = Union[BlaxelErrorCode, str, int]
 
 
-class BlaxelApiErrorBody(TypedDict):
-    """Generic control-plane error; ``code`` is the numeric HTTP status."""
-
+class _ApiErrorRequired(TypedDict):
     error: str
     code: int
+
+
+class BlaxelApiErrorBody(_ApiErrorRequired, total=False):
+    """Generic control-plane error with optional registered /v0 fields."""
+
+    error_code: Union[BlaxelErrorCode, str]
+    retryable: bool
+    request_id: str
 
 
 class _ActionErrorRequired(TypedDict):
@@ -180,31 +209,52 @@ def _response_snapshot(response: httpx.Response) -> httpx.Response:
     return snapshot
 
 
+def _body_sources(body: Any) -> tuple[dict[str, Any], ...]:
+    """The body, its ``error`` envelope and its v1 ``details``, when they are objects."""
+    if not isinstance(body, dict):
+        return ()
+    return tuple(
+        source
+        for source in (body, body.get("error"), body.get("details"))
+        if isinstance(source, dict)
+    )
+
+
+def _body_code(body: Any, *, numeric: bool = False) -> BlaxelErrorCodeValue | None:
+    if not isinstance(body, dict):
+        return None
+    # The registered string code comes first: v0 bodies keep the HTTP status
+    # in ``code`` and send it as ``error_code``; v1 bodies keep their generic
+    # name in ``code`` and send it as ``details.error_code``.
+    for source in _body_sources(body):
+        candidate = source.get("error_code")
+        if isinstance(candidate, str) and candidate:
+            return candidate
+    # Otherwise the top-level code wins, just as it does in the TypeScript SDK.
+    for source in (body, body.get("error")):
+        if not isinstance(source, dict):
+            continue
+        candidate = source.get("code")
+        if (isinstance(candidate, str) and candidate) or (
+            numeric and isinstance(candidate, int) and not isinstance(candidate, bool)
+        ):
+            return candidate
+    return None
+
+
 def _body_metadata(body: Any) -> tuple[BlaxelErrorCodeValue | None, bool | None]:
-    code = None
     retryable = None
     if isinstance(body, dict):
-        nested = body.get("error")
-        # Top-level code wins, just as it does in the TypeScript SDK.
-        for source in (body, nested):
-            if not isinstance(source, dict):
-                continue
-            candidate = source.get("code")
-            if code is None and (
-                (isinstance(candidate, str) and candidate)
-                or (isinstance(candidate, int) and not isinstance(candidate, bool))
-            ):
-                code = candidate
-        for source in (nested, body):
+        for source in (body.get("error"), body, body.get("details")):
             if isinstance(source, dict) and isinstance(source.get("retryable"), bool):
                 retryable = source["retryable"]
                 break
-    return code, retryable
+    return _body_code(body, numeric=True), retryable
 
 
 def _body_text(body: Any, field: str) -> str | None:
     if isinstance(body, dict):
-        for source in (body.get("error"), body):
+        for source in (body.get("error"), body, body.get("details")):
             if isinstance(source, dict):
                 value = source.get(field)
                 if isinstance(value, str):
@@ -212,12 +262,104 @@ def _body_text(body: Any, field: str) -> str | None:
     return None
 
 
+def _body_bool(body: Any, field: str) -> bool | None:
+    for source in _body_sources(body):
+        value = source.get(field)
+        if isinstance(value, bool):
+            return value
+    return None
+
+
+def _should_retry(headers: Mapping[str, str] | None) -> bool | None:
+    """The server's X-Should-Retry decision, which wins over the body."""
+    value = _read_header(headers, "x-should-retry")
+    normalized = value.strip().lower() if value else ""
+    return normalized == "true" if normalized in ("true", "false") else None
+
+
+REQUEST_BLOCKED_CODE = "REQUEST_BLOCKED"
+_RETRY_AFTER_KEYS = ("retry_after", "retryAfter", "retry_after_seconds")
+
+
+def _retry_signal(headers: Mapping[str, str] | None, body: Any) -> bool | None:
+    should_retry = _should_retry(headers)
+    return should_retry if should_retry is not None else _body_metadata(body)[1]
+
+
+def _retry_after_value(value: Any) -> str | None:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int) and 0 <= value <= 9_999_999_999:
+        return str(value)
+    if not isinstance(value, str):
+        return None
+
+    value = value.strip()
+    if re.fullmatch(r"[0-9]{1,10}", value):
+        return value
+    try:
+        retry_at = parsedate_to_datetime(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if retry_at is None or retry_at.tzinfo is None:
+        return None
+    return format_datetime(retry_at.astimezone(timezone.utc), usegmt=True)
+
+
+def _retry_after(headers: Mapping[str, str] | None, body: Any) -> str | None:
+    value = _retry_after_value(_read_header(headers, "retry-after"))
+    if value is not None or not isinstance(body, dict):
+        return value
+    for source in (body.get("error"), body, body.get("details")):
+        if isinstance(source, dict):
+            for key in _RETRY_AFTER_KEYS:
+                value = _retry_after_value(source.get(key))
+                if value is not None:
+                    return value
+    return None
+
+
+def _retry_after_seconds(value: str | None) -> int | None:
+    if value is None:
+        return None
+    if value.isdigit():
+        return int(value)
+    try:
+        retry_at = parsedate_to_datetime(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return max(0, math.ceil((retry_at - datetime.now(timezone.utc)).total_seconds()))
+
+
+def _is_edge_block(body: Any, headers: Mapping[str, str] | None) -> bool:
+    header = _read_header(headers, "x-blaxel-error-code")
+    if header is not None and header.strip() == REQUEST_BLOCKED_CODE:
+        return True
+    if isinstance(body, str):
+        return "request blocked" in body.lower()
+    if not isinstance(body, dict):
+        return False
+    nested = body.get("error")
+    sources = (body, nested) if isinstance(nested, dict) else (body,)
+    return any(
+        source.get(key) == REQUEST_BLOCKED_CODE
+        for source in sources
+        for key in ("error_code", "code")
+    )
+
+
 class BlaxelError(Exception):
     """Common base for Blaxel API errors, without wrapping network/validation failures.
 
     Existing subclasses keep their exception messages and legacy attributes.
-    ``code`` may be a known code, a newer string, or a numeric HTTP status. A
+    ``code`` may be a known code, a newer string, or a numeric HTTP status; a
+    registered string code (``error_code``) wins over a numeric ``code``. A
     missing status/code/request ID/retry hint is represented by ``None``.
+    ``retryable`` follows the server's ``X-Should-Retry`` header, then the
+    body. ``request_id`` is the body's ``request_id`` (the ID the platform
+    logs under) when sent, else the edge request ID header.
+    ``safe_to_retry_request`` and ``dispatch_state`` (``not_dispatched`` or
+    ``dispatched_unknown``) say whether the same request can be sent again.
     """
 
     status: int | None
@@ -225,11 +367,14 @@ class BlaxelError(Exception):
     message: str
     request_id: str | None
     retryable: bool | None
+    safe_to_retry_request: bool | None
+    dispatch_state: str | None
     action: str | None
     do_not: str | None
     docs_url: str | None
     origin: str | None
     timestamp: str | None
+    feature: str | None
     body: Any
     response: httpx.Response | None
 
@@ -250,22 +395,25 @@ class BlaxelError(Exception):
             if body is None:
                 body = _decode_error_body(response.content)
             headers = response.headers
-        parsed_code, retryable = _body_metadata(body)
+        parsed_code = _body_metadata(body)[0]
         self.status = status
         self.code = code if code is not None else parsed_code
         if self.code is None:
             self.code = _read_header(headers, "x-blaxel-error-code")
         self.message = str(message)
-        self.request_id = next(
+        self.request_id = _body_text(body, "request_id") or next(
             (value for name in _REQUEST_ID_HEADERS if (value := _read_header(headers, name))),
             None,
         )
-        self.retryable = retryable
+        self.retryable = _retry_signal(headers, body)
+        self.safe_to_retry_request = _body_bool(body, "safe_to_retry_request")
+        self.dispatch_state = _body_text(body, "dispatch_state")
         self.action = _body_text(body, "action")
         self.do_not = _body_text(body, "do_not")
         self.docs_url = _body_text(body, "docs_url")
         self.origin = _body_text(body, "origin")
         self.timestamp = _body_text(body, "timestamp")
+        self.feature = _body_text(body, "feature")
         self.body = body
         self.response = _response_snapshot(response) if response is not None else None
 
@@ -299,6 +447,38 @@ def is_blaxel_error(
     return err.code == code if isinstance(code, str | int) else err.code in code
 
 
+FEATURE_NOT_ENABLED = "FEATURE_NOT_ENABLED"
+
+
+def is_feature_not_enabled_error(err: object, feature: str | None = None) -> TypeGuard[BlaxelError]:
+    if not isinstance(err, BlaxelError):
+        return False
+    headers = err.response.headers if err.response is not None else None
+    codes = (
+        err.code,
+        _body_text(err.body, "code"),
+        _body_text(err.body, "error_code"),
+        _read_header(headers, "x-blaxel-error-code"),
+    )
+    if FEATURE_NOT_ENABLED not in codes:
+        return False
+    return feature is None or err.feature == feature
+
+
+def _error_status_code(error: Any) -> int | None:
+    """HTTP status of a modeled ``Error`` returned by the generated client.
+
+    The control plane now sends ``code`` as a string error code (for example
+    ``"RESOURCE_NOT_FOUND"``) on some errors and as the HTTP status on others,
+    so prefer an integer ``code`` and otherwise read the retained response.
+    """
+    code = getattr(error, "code", None)
+    if isinstance(code, int) and not isinstance(code, bool):
+        return code
+    response = getattr(error, "_response", None)
+    return response.status_code if isinstance(response, httpx.Response) else None
+
+
 class _APIError(BlaxelError):
     """Shared implementation for resource wrappers, retaining their old constructors."""
 
@@ -322,6 +502,61 @@ class _APIError(BlaxelError):
         # Wire metadata must not replace the caller's legacy value.
         self.code = code
 
+    @classmethod
+    def _from_error(cls: type["APIErrorT"], error: Any) -> "APIErrorT":
+        """Build the error from an ``Error`` model the generated client returned.
+
+        ``code`` holds the HTTP status on most /v0 bodies, so the registered code
+        is ``error_code`` when the API sends one. An edge block (REQUEST_BLOCKED)
+        puts its details in an ``error`` object; older bodies only have the
+        message in ``error``, kept as the code.
+        """
+        nested = error.error if isinstance(error.error, dict) else {}
+        legacy = error.error if isinstance(error.error, str) else None
+        status_code = _error_status_code(error)
+        if status_code is None and isinstance(nested.get("status"), int):
+            status_code = nested["status"]
+        message = error.message if isinstance(error.message, str) and error.message else None
+        if message is None:
+            message = nested.get("message") if isinstance(nested.get("message"), str) else legacy
+        code = _body_code(error.to_dict()) or legacy or None
+        return cls(message or "", status_code=status_code, code=code, error=error)
+
+    @classmethod
+    def _from_status(cls: type["APIErrorT"], exc: BlaxelError) -> "APIErrorT":
+        """Build the error from the client's ``UnexpectedStatus``, keeping the API's message."""
+        body = exc.body
+        legacy = body.get("error") if isinstance(body, dict) else None
+        legacy = legacy if isinstance(legacy, str) and legacy else None
+        message = _body_text(body, "message") or legacy or str(exc)
+        return cls(
+            message,
+            status_code=exc.status,
+            code=_body_code(body) or legacy,
+            body=body,
+            response=exc.response,
+        )
+
+    @classmethod
+    @contextmanager
+    def _raised_for_status(cls) -> Iterator[None]:
+        """Re-raise the client's ``UnexpectedStatus`` as this error, chained to it.
+
+        A 429 keeps its ``RateLimitError`` or ``QuotaExceededError`` (both
+        ``BlaxelError``), so ``except RateLimitError`` retry loops still match.
+        """
+        from .client.errors import QuotaExceededError, RateLimitError, UnexpectedStatus
+
+        try:
+            yield
+        except (RateLimitError, QuotaExceededError):
+            raise
+        except UnexpectedStatus as exc:
+            raise cls._from_status(exc) from exc
+
+
+APIErrorT = TypeVar("APIErrorT", bound=_APIError)
+
 
 __all__ = [
     "BlaxelError",
@@ -332,4 +567,5 @@ __all__ = [
     "BlaxelPlatformErrorBody",
     "BlaxelSandboxApiErrorBody",
     "is_blaxel_error",
+    "is_feature_not_enabled_error",
 ]

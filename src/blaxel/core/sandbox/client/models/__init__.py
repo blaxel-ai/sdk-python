@@ -10,6 +10,8 @@ from .archive_quiesce_state import ArchiveQuiesceState
 from .archive_restore_state import ArchiveRestoreState
 from .content_search_match import ContentSearchMatch
 from .content_search_response import ContentSearchResponse
+from .copy_request import CopyRequest
+from .copy_response import CopyResponse
 from .delete_network_process_pid_monitor_response_200 import (
     DeleteNetworkProcessPidMonitorResponse200,
 )
@@ -35,6 +37,7 @@ from .find_response import FindResponse
 from .fuzzy_search_match import FuzzySearchMatch
 from .fuzzy_search_response import FuzzySearchResponse
 from .get_network_process_pid_ports_response_200 import GetNetworkProcessPidPortsResponse200
+from .get_process_identifier_logs_raw_stream import GetProcessIdentifierLogsRawStream
 from .handler_reload_response import HandlerReloadResponse
 from .health_response import HealthResponse
 from .multipart_complete_request import MultipartCompleteRequest
@@ -47,6 +50,9 @@ from .multipart_upload import MultipartUpload
 from .multipart_upload_part_response import MultipartUploadPartResponse
 from .port_monitor_request import PortMonitorRequest
 from .post_network_process_pid_monitor_response_200 import PostNetworkProcessPidMonitorResponse200
+from .process_exited_event import ProcessExitedEvent
+from .process_exited_event_status import ProcessExitedEventStatus
+from .process_exited_event_type import ProcessExitedEventType
 from .process_logs import ProcessLogs
 from .process_request import ProcessRequest
 from .process_request_env import ProcessRequestEnv
@@ -78,6 +84,8 @@ __all__ = (
     "ArchiveRestoreState",
     "ContentSearchMatch",
     "ContentSearchResponse",
+    "CopyRequest",
+    "CopyResponse",
     "DeleteNetworkProcessPidMonitorResponse200",
     "Directory",
     "DriveListResponse",
@@ -101,6 +109,7 @@ __all__ = (
     "FuzzySearchMatch",
     "FuzzySearchResponse",
     "GetNetworkProcessPidPortsResponse200",
+    "GetProcessIdentifierLogsRawStream",
     "HandlerReloadResponse",
     "HealthResponse",
     "MultipartCompleteRequest",
@@ -113,6 +122,9 @@ __all__ = (
     "MultipartUploadPartResponse",
     "PortMonitorRequest",
     "PostNetworkProcessPidMonitorResponse200",
+    "ProcessExitedEvent",
+    "ProcessExitedEventStatus",
+    "ProcessExitedEventType",
     "ProcessLogs",
     "ProcessRequest",
     "ProcessRequestEnv",

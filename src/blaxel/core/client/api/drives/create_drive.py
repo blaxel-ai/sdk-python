@@ -1,11 +1,12 @@
 from http import HTTPStatus
-from typing import Any, cast
+from typing import Any
 
 import httpx
 
 from ... import errors
 from ...client import Client
 from ...models.drive import Drive
+from ...models.error import Error
 from ...types import Response
 
 
@@ -31,16 +32,26 @@ def _get_kwargs(
     return _kwargs
 
 
-def _parse_response(*, client: Client, response: httpx.Response) -> Any | Drive | None:
+def _parse_response(*, client: Client, response: httpx.Response) -> Drive | Error | None:
     if response.status_code == 200:
         response_200 = Drive.from_dict(response.json())
 
         return response_200
 
+    if response.status_code == 400:
+        response_400 = errors.parse_error(response, Error.from_dict)
+        errors.retain_response(response_400, response)
+        return response_400
+
     if response.status_code == 401:
-        response_401 = cast(Any, None)
+        response_401 = errors.parse_error(response, Error.from_dict)
         errors.retain_response(response_401, response)
         return response_401
+
+    if response.status_code == 403:
+        response_403 = errors.parse_error(response, Error.from_dict)
+        errors.retain_response(response_403, response)
+        return response_403
 
     if client.raise_on_unexpected_status:
         raise errors.from_response(
@@ -50,7 +61,7 @@ def _parse_response(*, client: Client, response: httpx.Response) -> Any | Drive 
         return None
 
 
-def _build_response(*, client: Client, response: httpx.Response) -> Response[Any | Drive]:
+def _build_response(*, client: Client, response: httpx.Response) -> Response[Drive | Error]:
     return Response(
         status_code=HTTPStatus(response.status_code),
         content=response.content,
@@ -63,7 +74,7 @@ def sync_detailed(
     *,
     client: Client,
     body: Drive,
-) -> Response[Any | Drive]:
+) -> Response[Drive | Error]:
     """Create a drive
 
      Creates a new drive in the workspace. Drives can be buckets and can be mounted at runtime to
@@ -78,7 +89,7 @@ def sync_detailed(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Response[Any | Drive]
+        Response[Drive | Error]
     """
 
     kwargs = _get_kwargs(
@@ -96,7 +107,7 @@ def sync(
     *,
     client: Client,
     body: Drive,
-) -> Any | Drive | None:
+) -> Drive | Error | None:
     """Create a drive
 
      Creates a new drive in the workspace. Drives can be buckets and can be mounted at runtime to
@@ -111,7 +122,7 @@ def sync(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Any | Drive
+        Drive | Error
     """
 
     return sync_detailed(
@@ -124,7 +135,7 @@ async def asyncio_detailed(
     *,
     client: Client,
     body: Drive,
-) -> Response[Any | Drive]:
+) -> Response[Drive | Error]:
     """Create a drive
 
      Creates a new drive in the workspace. Drives can be buckets and can be mounted at runtime to
@@ -139,7 +150,7 @@ async def asyncio_detailed(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Response[Any | Drive]
+        Response[Drive | Error]
     """
 
     kwargs = _get_kwargs(
@@ -155,7 +166,7 @@ async def asyncio(
     *,
     client: Client,
     body: Drive,
-) -> Any | Drive | None:
+) -> Drive | Error | None:
     """Create a drive
 
      Creates a new drive in the workspace. Drives can be buckets and can be mounted at runtime to
@@ -170,7 +181,7 @@ async def asyncio(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Any | Drive
+        Drive | Error
     """
 
     return (
