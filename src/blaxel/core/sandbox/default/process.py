@@ -33,6 +33,7 @@ from ..types import (
     api_result,
     is_missing_route,
     raise_if_gateway_error,
+    response_error,
     wait_request_timeout,
     wait_seconds,
 )
@@ -214,8 +215,7 @@ class SandboxProcess(SandboxAction):
                     async with client_instance.stream("GET", url, headers=headers) as response:
                         if response.status_code != 200:
                             await response.aread()
-                            raise_if_gateway_error(response)
-                            raise Exception(f"Failed to stream logs: {response.content!r}")
+                            raise response_error(response)
 
                         buffer = ""
                         async for chunk in response.aiter_text():
