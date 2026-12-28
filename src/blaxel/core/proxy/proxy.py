@@ -91,9 +91,11 @@ class ProxyCreateConfiguration:
         vpc_name: VPC the proxy belongs to. Defaults to ``"default"``.
         display_name: Human-readable name for display in the UI. Can contain
             spaces and special characters, max 63 characters.
-        egress_gateway: Name of an egress gateway of the same VPC that the
-            proxy's outbound traffic leaves through, so upstream services see the
-            gateway's dedicated IP addresses. Fixed at creation.
+        egress_gateway: Not supported yet: the API refuses a create that sets it
+            until egress gateway support for proxies is released. It will name an
+            egress gateway of the same VPC that the proxy's outbound traffic leaves
+            through, so upstream services see the gateway's dedicated IP addresses.
+            Fixed at creation.
         leaf_certificate_lifetime: How long the certificates the proxy presents
             to sandboxes stay valid before it issues new ones. A duration from
             ``1h`` to ``168h`` (7 days), such as ``12h``. Defaults to ``24h``.

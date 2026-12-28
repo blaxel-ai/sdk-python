@@ -65,7 +65,8 @@ class SecretInstance:
     @classmethod
     async def set(cls, name: str, value: str, destinations: list[str]) -> "SecretInstance":
         """Create the secret, or store a new version (value and destinations) if it already
-        exists. ``destinations`` must list at least one host the secret may be sent to."""
+        exists. ``destinations`` lists the hosts the secret may be sent to; a new secret
+        with an empty list may be sent toward every host (it is stored as ``["*"]``)."""
         response = await upsert_secret(
             client=client, body=Secret(name=name, value=value, destinations=list(destinations))
         )

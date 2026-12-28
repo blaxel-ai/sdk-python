@@ -449,7 +449,7 @@ if __name__ == "__main__":
 
 #### Proxy secrets
 
-Workspace secrets are write-only values the egress proxy substitutes for `{{SECRET:name}}` references in a sandbox's routing. Each secret only resolves toward its `destinations` (at least one host, optionally followed by a path glob); the value is never returned by the API:
+Workspace secrets are write-only values the egress proxy substitutes for `{{SECRET:name}}` references in a sandbox's routing. Each secret only resolves toward its `destinations` (a host, optionally followed by a path glob). A new secret with an empty list may be used toward every host (it is stored as `["*"]`), so list the hosts to restrict it. The value is never returned by the API:
 
 ```python
 import asyncio
@@ -486,7 +486,8 @@ async def main():
         proxy = await ProxyInstance.create_if_not_exists({
             "name": "payments",
             "region": "us-pdx-1",
-            # Optional: leave through an egress gateway of the VPC, for dedicated IPs
+            # Not supported yet (the API refuses it): leave through an egress
+            # gateway of the VPC, for dedicated IPs
             # "egress_gateway": "my-egress-gateway",
         })
     except ProxyAPIError as e:
