@@ -32,6 +32,7 @@ from .image import ImageBuildContext, ImageInstance, LocalFile
 from .jobs import BlJobWrapper
 from .mcp import BlaxelMcpServerTransport, websocket_client
 from .models import BLModel, bl_model
+from .proxy import ProxyAPIError, ProxyCreateConfiguration, ProxyInstance, SyncProxyInstance
 from .sandbox import (
     CodeInterpreter,
     GatewayError,
@@ -131,6 +132,10 @@ __all__ = [
     "SyncApplicationInstance",
     "ApplicationCreateConfiguration",
     "ApplicationAPIError",
+    "ProxyInstance",
+    "SyncProxyInstance",
+    "ProxyCreateConfiguration",
+    "ProxyAPIError",
     "verify_process_exited_webhook",
     "verify_webhook_signature",
     "verify_webhook_from_request",

@@ -64,6 +64,7 @@ src/blaxel/
     common/                Settings, logger, auth
     drive/                 DriveInstance (control plane CRUD)
     volume/                VolumeInstance (control plane CRUD)
+    proxy/                 ProxyInstance (dedicated agent proxies, control plane CRUD)
     image/                 ImageInstance (image builds)
     jobs/                  JobInstance (job management)
     agents/                Agent helpers
@@ -164,6 +165,10 @@ Key points:
   - `RUN_SLOW_TESTS=1`: tests that wait on slow backend behavior (TTLs, snapshots, archives)
   - `RUN_CUSTOM_DOMAIN_TESTS=1`: `tests/integration/core/customdomains/`, which creates
     (and deletes) custom domains in the tested workspace
+  - `RUN_PROXY_RESOURCE_TESTS=1`: `tests/integration/core/proxy/`, which creates (and deletes)
+    dedicated proxies, a preview feature the tested workspace must have enabled
+  - `BL_TEST_EGRESS_GATEWAY=<name>`: with the above, also runs the proxy egress gateway case
+    against that gateway, already deployed in the default VPC of `BL_REGION`
 - Integration tests require `BL_WORKSPACE` and `BL_API_KEY` environment variables
 - Use helpers from `tests/helpers.py` (`unique_name`, `default_labels`, `default_image`, etc.)
 - Always label test resources with `default_labels` for automatic cleanup
