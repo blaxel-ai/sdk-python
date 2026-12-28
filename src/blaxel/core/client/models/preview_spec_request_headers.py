@@ -12,13 +12,14 @@ T = TypeVar("T", bound="PreviewSpecRequestHeaders")
 @_attrs_define
 class PreviewSpecRequestHeaders:
     """Those headers will be set in all requests to your preview. This is especially useful to set the Authorization
-    header.
+    header. At most 20 headers and 8 KiB in total unless your quota allows more; X-Blaxel-* headers are reserved.
 
     """
 
     additional_properties: dict[str, str] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
+
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
 

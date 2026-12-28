@@ -9,17 +9,27 @@ from ...client import Client
 from ...models.delete_workspace_service_account_response_200 import (
     DeleteWorkspaceServiceAccountResponse200,
 )
-from ...types import Response
+from ...types import UNSET, Response, Unset
 
 
 def _get_kwargs(
     client_id: str,
+    *,
+    cascade: bool | Unset = UNSET,
 ) -> dict[str, Any]:
+
+    params: dict[str, Any] = {}
+
+    params["cascade"] = cascade
+
+    params = {k: v for k, v in params.items() if v is not UNSET and v is not None}
+
     _kwargs: dict[str, Any] = {
         "method": "delete",
         "url": "/service_accounts/{client_id}".format(
             client_id=quote(str(client_id), safe=""),
         ),
+        "params": params,
     }
 
     return _kwargs
@@ -56,6 +66,7 @@ def sync_detailed(
     client_id: str,
     *,
     client: Client,
+    cascade: bool | Unset = UNSET,
 ) -> Response[DeleteWorkspaceServiceAccountResponse200]:
     """Delete service account
 
@@ -64,6 +75,7 @@ def sync_detailed(
 
     Args:
         client_id (str):
+        cascade (bool | Unset):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -75,6 +87,7 @@ def sync_detailed(
 
     kwargs = _get_kwargs(
         client_id=client_id,
+        cascade=cascade,
     )
 
     response = client.get_httpx_client().request(
@@ -88,6 +101,7 @@ def sync(
     client_id: str,
     *,
     client: Client,
+    cascade: bool | Unset = UNSET,
 ) -> DeleteWorkspaceServiceAccountResponse200 | None:
     """Delete service account
 
@@ -96,6 +110,7 @@ def sync(
 
     Args:
         client_id (str):
+        cascade (bool | Unset):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -108,6 +123,7 @@ def sync(
     return sync_detailed(
         client_id=client_id,
         client=client,
+        cascade=cascade,
     ).parsed
 
 
@@ -115,6 +131,7 @@ async def asyncio_detailed(
     client_id: str,
     *,
     client: Client,
+    cascade: bool | Unset = UNSET,
 ) -> Response[DeleteWorkspaceServiceAccountResponse200]:
     """Delete service account
 
@@ -123,6 +140,7 @@ async def asyncio_detailed(
 
     Args:
         client_id (str):
+        cascade (bool | Unset):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -134,6 +152,7 @@ async def asyncio_detailed(
 
     kwargs = _get_kwargs(
         client_id=client_id,
+        cascade=cascade,
     )
 
     response = await client.get_async_httpx_client().request(**kwargs)
@@ -145,6 +164,7 @@ async def asyncio(
     client_id: str,
     *,
     client: Client,
+    cascade: bool | Unset = UNSET,
 ) -> DeleteWorkspaceServiceAccountResponse200 | None:
     """Delete service account
 
@@ -153,6 +173,7 @@ async def asyncio(
 
     Args:
         client_id (str):
+        cascade (bool | Unset):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -166,5 +187,6 @@ async def asyncio(
         await asyncio_detailed(
             client_id=client_id,
             client=client,
+            cascade=cascade,
         )
     ).parsed

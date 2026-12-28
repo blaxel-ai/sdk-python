@@ -9,10 +9,12 @@ from attrs import field as _attrs_field
 from ..types import UNSET, Unset
 
 if TYPE_CHECKING:
+    from ..models.proxy_secret_ref import ProxySecretRef
     from ..models.proxy_standby import ProxyStandby
     from ..models.proxy_target_body import ProxyTargetBody
     from ..models.proxy_target_headers import ProxyTargetHeaders
     from ..models.proxy_target_secrets import ProxyTargetSecrets
+    from ..models.proxy_target_secrets_ttl import ProxyTargetSecretsTtl
 
 
 T = TypeVar("T", bound="ProxyTarget")
@@ -34,19 +36,29 @@ class ProxyTarget:
             secrets (ProxyTargetSecrets | Unset): Named secret values for this routing rule, referenced in headers/body via
                 {{SECRET:name}}. Stored encrypted at rest. Write-only: never returned in API responses. Example: {"stripe-key":
                 "sk-live-abc123..."}.
+            secrets_ttl (ProxyTargetSecretsTtl | Unset): How long the proxy keeps the decrypted value of each of this rule's
+                secrets in memory, by secret name. A duration such as 10m or 1h (at most 24h), 0s to decrypt on every request,
+                or session to keep it for the life of the sandbox's proxy session. A secret not listed keeps the default, 10m.
+                (not yet supported) Example: {"stripe-key": "0s"}.
             standby (ProxyStandby | Unset): Standby behavior applied by the platform proxy while a matching request waits on
                 its upstream response headers. Preview: requires the sandbox-standby feature on the workspace (listed by GET
                 /features once enabled).
+            workspace_secrets (list[ProxySecretRef] | Unset): Workspace secrets this rule injects, each referenced in
+                headers/body as {{SECRET:name}}, with how long the proxy keeps its decrypted value in memory. (not yet
+                supported)
     """
 
     body: ProxyTargetBody | Unset = UNSET
     destinations: list[str] | Unset = UNSET
     headers: ProxyTargetHeaders | Unset = UNSET
     secrets: ProxyTargetSecrets | Unset = UNSET
+    secrets_ttl: ProxyTargetSecretsTtl | Unset = UNSET
     standby: ProxyStandby | Unset = UNSET
+    workspace_secrets: list[ProxySecretRef] | Unset = UNSET
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
+
         body: dict[str, Any] | Unset = UNSET
         if self.body and not isinstance(self.body, Unset) and not isinstance(self.body, dict):
             body = self.body.to_dict()
@@ -77,6 +89,16 @@ class ProxyTarget:
         elif self.secrets and isinstance(self.secrets, dict):
             secrets = self.secrets
 
+        secrets_ttl: dict[str, Any] | Unset = UNSET
+        if (
+            self.secrets_ttl
+            and not isinstance(self.secrets_ttl, Unset)
+            and not isinstance(self.secrets_ttl, dict)
+        ):
+            secrets_ttl = self.secrets_ttl.to_dict()
+        elif self.secrets_ttl and isinstance(self.secrets_ttl, dict):
+            secrets_ttl = self.secrets_ttl
+
         standby: dict[str, Any] | Unset = UNSET
         if (
             self.standby
@@ -86,6 +108,16 @@ class ProxyTarget:
             standby = self.standby.to_dict()
         elif self.standby and isinstance(self.standby, dict):
             standby = self.standby
+
+        workspace_secrets: list[dict[str, Any]] | Unset = UNSET
+        if not isinstance(self.workspace_secrets, Unset):
+            workspace_secrets = []
+            for workspace_secrets_item_data in self.workspace_secrets:
+                if type(workspace_secrets_item_data) is dict:
+                    workspace_secrets_item = workspace_secrets_item_data
+                else:
+                    workspace_secrets_item = workspace_secrets_item_data.to_dict()
+                workspace_secrets.append(workspace_secrets_item)
 
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
@@ -98,17 +130,23 @@ class ProxyTarget:
             field_dict["headers"] = headers
         if secrets is not UNSET:
             field_dict["secrets"] = secrets
+        if secrets_ttl is not UNSET:
+            field_dict["secretsTtl"] = secrets_ttl
         if standby is not UNSET:
             field_dict["standby"] = standby
+        if workspace_secrets is not UNSET:
+            field_dict["workspaceSecrets"] = workspace_secrets
 
         return field_dict
 
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T | None:
+        from ..models.proxy_secret_ref import ProxySecretRef  # noqa: PLC0415
         from ..models.proxy_standby import ProxyStandby  # noqa: PLC0415
         from ..models.proxy_target_body import ProxyTargetBody  # noqa: PLC0415
         from ..models.proxy_target_headers import ProxyTargetHeaders  # noqa: PLC0415
         from ..models.proxy_target_secrets import ProxyTargetSecrets  # noqa: PLC0415
+        from ..models.proxy_target_secrets_ttl import ProxyTargetSecretsTtl  # noqa: PLC0415
 
         if not src_dict:
             return None
@@ -136,6 +174,13 @@ class ProxyTarget:
         else:
             secrets = ProxyTargetSecrets.from_dict(_secrets)
 
+        _secrets_ttl = d.pop("secretsTtl", d.pop("secrets_ttl", UNSET))
+        secrets_ttl: ProxyTargetSecretsTtl | Unset
+        if isinstance(_secrets_ttl, Unset):
+            secrets_ttl = UNSET
+        else:
+            secrets_ttl = ProxyTargetSecretsTtl.from_dict(_secrets_ttl)
+
         _standby = d.pop("standby", UNSET)
         standby: ProxyStandby | Unset
         if isinstance(_standby, Unset):
@@ -143,12 +188,21 @@ class ProxyTarget:
         else:
             standby = ProxyStandby.from_dict(_standby)
 
+        workspace_secrets = []
+        _workspace_secrets = d.pop("workspaceSecrets", d.pop("workspace_secrets", UNSET))
+        for workspace_secrets_item_data in _workspace_secrets or []:
+            workspace_secrets_item = ProxySecretRef.from_dict(workspace_secrets_item_data)
+
+            workspace_secrets.append(workspace_secrets_item)
+
         proxy_target = cls(
             body=body,
             destinations=destinations,
             headers=headers,
             secrets=secrets,
+            secrets_ttl=secrets_ttl,
             standby=standby,
+            workspace_secrets=workspace_secrets,
         )
 
         proxy_target.additional_properties = d

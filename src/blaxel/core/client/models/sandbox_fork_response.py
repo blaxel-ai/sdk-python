@@ -23,11 +23,13 @@ class SandboxForkResponse:
                 snapshot, meaning an explicit snapshotId was supplied or the fork target is an application. Empty when the fork
                 copied the source sandbox's live state directly.
             type_ (SandboxForkResponseType | Unset): Type of resource that was created (sandbox or application)
+            url (str | Unset): Auto-generated endpoint URL for accessing the created or updated resource.
     """
 
     name: str | Unset = UNSET
     snapshot_id: str | Unset = UNSET
     type_: SandboxForkResponseType | Unset = UNSET
+    url: str | Unset = UNSET
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -39,6 +41,8 @@ class SandboxForkResponse:
         if not isinstance(self.type_, Unset):
             type_ = self.type_.value
 
+        url = self.url
+
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
         field_dict.update({})
@@ -48,6 +52,8 @@ class SandboxForkResponse:
             field_dict["snapshotId"] = snapshot_id
         if type_ is not UNSET:
             field_dict["type"] = type_
+        if url is not UNSET:
+            field_dict["url"] = url
 
         return field_dict
 
@@ -67,10 +73,13 @@ class SandboxForkResponse:
         else:
             type_ = SandboxForkResponseType(_type_)
 
+        url = d.pop("url", UNSET)
+
         sandbox_fork_response = cls(
             name=name,
             snapshot_id=snapshot_id,
             type_=type_,
+            url=url,
         )
 
         sandbox_fork_response.additional_properties = d

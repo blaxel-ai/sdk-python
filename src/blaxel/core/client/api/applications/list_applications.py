@@ -21,6 +21,7 @@ def _get_kwargs(
     anchor: ListApplicationsAnchor | Unset = UNSET,
     status: str | Unset = UNSET,
 ) -> dict[str, Any]:
+
     params: dict[str, Any] = {}
 
     params["cursor"] = cursor
@@ -62,19 +63,16 @@ def _parse_response(*, client: Client, response: httpx.Response) -> ApplicationL
 
     if response.status_code == 401:
         response_401 = errors.parse_error(response, Error.from_dict)
-
         errors.retain_response(response_401, response)
         return response_401
 
     if response.status_code == 403:
         response_403 = errors.parse_error(response, Error.from_dict)
-
         errors.retain_response(response_403, response)
         return response_403
 
     if response.status_code == 500:
         response_500 = errors.parse_error(response, Error.from_dict)
-
         errors.retain_response(response_500, response)
         return response_500
 

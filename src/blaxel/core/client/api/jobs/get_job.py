@@ -7,26 +7,18 @@ import httpx
 from ... import errors
 from ...client import Client
 from ...models.job import Job
-from ...types import UNSET, Response, Unset
+from ...types import Response
 
 
 def _get_kwargs(
     job_id: str,
-    *,
-    show_secrets: bool | Unset = UNSET,
 ) -> dict[str, Any]:
-    params: dict[str, Any] = {}
-
-    params["show_secrets"] = show_secrets
-
-    params = {k: v for k, v in params.items() if v is not UNSET and v is not None}
 
     _kwargs: dict[str, Any] = {
         "method": "get",
         "url": "/jobs/{job_id}".format(
             job_id=quote(str(job_id), safe=""),
         ),
-        "params": params,
     }
 
     return _kwargs
@@ -59,7 +51,6 @@ def sync_detailed(
     job_id: str,
     *,
     client: Client,
-    show_secrets: bool | Unset = UNSET,
 ) -> Response[Job]:
     """Get batch job
 
@@ -68,7 +59,6 @@ def sync_detailed(
 
     Args:
         job_id (str):
-        show_secrets (bool | Unset):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -80,7 +70,6 @@ def sync_detailed(
 
     kwargs = _get_kwargs(
         job_id=job_id,
-        show_secrets=show_secrets,
     )
 
     response = client.get_httpx_client().request(
@@ -94,7 +83,6 @@ def sync(
     job_id: str,
     *,
     client: Client,
-    show_secrets: bool | Unset = UNSET,
 ) -> Job | None:
     """Get batch job
 
@@ -103,7 +91,6 @@ def sync(
 
     Args:
         job_id (str):
-        show_secrets (bool | Unset):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -116,7 +103,6 @@ def sync(
     return sync_detailed(
         job_id=job_id,
         client=client,
-        show_secrets=show_secrets,
     ).parsed
 
 
@@ -124,7 +110,6 @@ async def asyncio_detailed(
     job_id: str,
     *,
     client: Client,
-    show_secrets: bool | Unset = UNSET,
 ) -> Response[Job]:
     """Get batch job
 
@@ -133,7 +118,6 @@ async def asyncio_detailed(
 
     Args:
         job_id (str):
-        show_secrets (bool | Unset):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -145,7 +129,6 @@ async def asyncio_detailed(
 
     kwargs = _get_kwargs(
         job_id=job_id,
-        show_secrets=show_secrets,
     )
 
     response = await client.get_async_httpx_client().request(**kwargs)
@@ -157,7 +140,6 @@ async def asyncio(
     job_id: str,
     *,
     client: Client,
-    show_secrets: bool | Unset = UNSET,
 ) -> Job | None:
     """Get batch job
 
@@ -166,7 +148,6 @@ async def asyncio(
 
     Args:
         job_id (str):
-        show_secrets (bool | Unset):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -180,6 +161,5 @@ async def asyncio(
         await asyncio_detailed(
             job_id=job_id,
             client=client,
-            show_secrets=show_secrets,
         )
     ).parsed

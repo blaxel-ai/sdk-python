@@ -13,6 +13,7 @@ from ...types import Response
 def _get_kwargs(
     function_name: str,
 ) -> dict[str, Any]:
+
     _kwargs: dict[str, Any] = {
         "method": "get",
         "url": "/functions/{function_name}/revisions".format(

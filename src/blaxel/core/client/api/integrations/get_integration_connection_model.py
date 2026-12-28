@@ -13,6 +13,7 @@ def _get_kwargs(
     connection_name: str,
     model_id: str,
 ) -> dict[str, Any]:
+
     _kwargs: dict[str, Any] = {
         "method": "get",
         "url": "/integrations/connections/{connection_name}/models/{model_id}".format(

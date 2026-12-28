@@ -11,6 +11,7 @@ from ...types import Response
 
 
 def _get_kwargs() -> dict[str, Any]:
+
     _kwargs: dict[str, Any] = {
         "method": "get",
         "url": "/features",
@@ -29,19 +30,16 @@ def _parse_response(
 
     if response.status_code == 401:
         response_401 = errors.parse_error(response, Error.from_dict)
-
         errors.retain_response(response_401, response)
         return response_401
 
     if response.status_code == 403:
         response_403 = errors.parse_error(response, Error.from_dict)
-
         errors.retain_response(response_403, response)
         return response_403
 
     if response.status_code == 404:
         response_404 = errors.parse_error(response, Error.from_dict)
-
         errors.retain_response(response_404, response)
         return response_404
 
@@ -71,7 +69,10 @@ def sync_detailed(
     """Get enabled features for workspace
 
      Returns only the feature flags that are currently enabled for the specified workspace. Disabled
-    features are not included to prevent information leakage.
+    features are not included to prevent information leakage. Use it to check whether a gated feature is
+    on before calling it, for example the key fork for sandbox snapshots and forks. An endpoint called
+    while its feature is off answers 403 with the error code FEATURE_NOT_ENABLED and the same key in its
+    feature field.
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -97,7 +98,10 @@ def sync(
     """Get enabled features for workspace
 
      Returns only the feature flags that are currently enabled for the specified workspace. Disabled
-    features are not included to prevent information leakage.
+    features are not included to prevent information leakage. Use it to check whether a gated feature is
+    on before calling it, for example the key fork for sandbox snapshots and forks. An endpoint called
+    while its feature is off answers 403 with the error code FEATURE_NOT_ENABLED and the same key in its
+    feature field.
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -119,7 +123,10 @@ async def asyncio_detailed(
     """Get enabled features for workspace
 
      Returns only the feature flags that are currently enabled for the specified workspace. Disabled
-    features are not included to prevent information leakage.
+    features are not included to prevent information leakage. Use it to check whether a gated feature is
+    on before calling it, for example the key fork for sandbox snapshots and forks. An endpoint called
+    while its feature is off answers 403 with the error code FEATURE_NOT_ENABLED and the same key in its
+    feature field.
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -143,7 +150,10 @@ async def asyncio(
     """Get enabled features for workspace
 
      Returns only the feature flags that are currently enabled for the specified workspace. Disabled
-    features are not included to prevent information leakage.
+    features are not included to prevent information leakage. Use it to check whether a gated feature is
+    on before calling it, for example the key fork for sandbox snapshots and forks. An endpoint called
+    while its feature is off answers 403 with the error code FEATURE_NOT_ENABLED and the same key in its
+    feature field.
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.

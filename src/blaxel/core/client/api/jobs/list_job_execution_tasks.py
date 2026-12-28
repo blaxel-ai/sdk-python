@@ -20,6 +20,7 @@ def _get_kwargs(
     sort: ListJobExecutionTasksSort | Unset = UNSET,
     q: str | Unset = UNSET,
 ) -> dict[str, Any]:
+
     params: dict[str, Any] = {}
 
     params["cursor"] = cursor

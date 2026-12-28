@@ -18,6 +18,7 @@ from .changelog_entry import ChangelogEntry
 from .changelog_response import ChangelogResponse
 from .check_workspace_availability_body import CheckWorkspaceAvailabilityBody
 from .cleanup_images_response_200 import CleanupImagesResponse200
+from .cleanup_images_response_200_images_item import CleanupImagesResponse200ImagesItem
 from .configuration import Configuration
 from .continent import Continent
 from .core_event import CoreEvent
@@ -49,6 +50,9 @@ from .delete_drive_response_200 import DeleteDriveResponse200
 from .delete_sandbox_preview_token_response_200 import DeleteSandboxPreviewTokenResponse200
 from .delete_volume_template_version_response_200 import DeleteVolumeTemplateVersionResponse200
 from .delete_workspace_service_account_response_200 import DeleteWorkspaceServiceAccountResponse200
+from .delete_workspace_service_account_response_200_revoked import (
+    DeleteWorkspaceServiceAccountResponse200Revoked,
+)
 from .drive import Drive
 from .drive_list import DriveList
 from .drive_permission import DrivePermission
@@ -94,7 +98,38 @@ from .get_workspace_features_response_200_features import GetWorkspaceFeaturesRe
 from .get_workspace_service_accounts_response_200_item import (
     GetWorkspaceServiceAccountsResponse200Item,
 )
+from .github_runner_analytics import GithubRunnerAnalytics
+from .github_runner_analytics_day import GithubRunnerAnalyticsDay
+from .github_runner_analytics_totals import GithubRunnerAnalyticsTotals
+from .github_runner_binding import GithubRunnerBinding
 from .github_runner_config import GithubRunnerConfig
+from .github_runner_current_job import GithubRunnerCurrentJob
+from .github_runner_duration_bucket import GithubRunnerDurationBucket
+from .github_runner_duration_bucket_label import GithubRunnerDurationBucketLabel
+from .github_runner_failing_job import GithubRunnerFailingJob
+from .github_runner_job import GithubRunnerJob
+from .github_runner_job_list import GithubRunnerJobList
+from .github_runner_job_log import GithubRunnerJobLog
+from .github_runner_job_log_state import GithubRunnerJobLogState
+from .github_runner_job_start_attempt import GithubRunnerJobStartAttempt
+from .github_runner_job_status import GithubRunnerJobStatus
+from .github_runner_job_step import GithubRunnerJobStep
+from .github_runner_label_size import GithubRunnerLabelSize
+from .github_runner_phase_percentiles import GithubRunnerPhasePercentiles
+from .github_runner_queue_phases import GithubRunnerQueuePhases
+from .github_runner_run import GithubRunnerRun
+from .github_runner_run_conclusion import GithubRunnerRunConclusion
+from .github_runner_run_list import GithubRunnerRunList
+from .github_runner_run_status import GithubRunnerRunStatus
+from .github_runner_sandbox import GithubRunnerSandbox
+from .github_runner_sandbox_list import GithubRunnerSandboxList
+from .github_runner_setup import GithubRunnerSetup
+from .github_runner_setup_installation import GithubRunnerSetupInstallation
+from .github_runner_setup_installation_account_type import GithubRunnerSetupInstallationAccountType
+from .github_runner_setup_installation_repository_selection import (
+    GithubRunnerSetupInstallationRepositorySelection,
+)
+from .github_runner_slow_job import GithubRunnerSlowJob
 from .group_workspace_mapping import GroupWorkspaceMapping
 from .group_workspace_mapping_role import GroupWorkspaceMappingRole
 from .image import Image
@@ -140,6 +175,12 @@ from .job_runtime_generation import JobRuntimeGeneration
 from .job_spec import JobSpec
 from .job_volume import JobVolume
 from .job_volume_type import JobVolumeType
+from .kms import KMS
+from .kms_auth import KMSAuth
+from .kms_auth_type import KMSAuthType
+from .kms_provider import KMSProvider
+from .kms_status import KMSStatus
+from .kmsoidc import KMSOIDC
 from .list_agents_anchor import ListAgentsAnchor
 from .list_agents_sort import ListAgentsSort
 from .list_applications_anchor import ListApplicationsAnchor
@@ -230,12 +271,17 @@ from .preview_token import PreviewToken
 from .preview_token_metadata import PreviewTokenMetadata
 from .preview_token_spec import PreviewTokenSpec
 from .private_location import PrivateLocation
+from .proxy import Proxy
 from .proxy_config import ProxyConfig
+from .proxy_metadata import ProxyMetadata
+from .proxy_secret_ref import ProxySecretRef
+from .proxy_spec import ProxySpec
 from .proxy_standby import ProxyStandby
 from .proxy_target import ProxyTarget
 from .proxy_target_body import ProxyTargetBody
 from .proxy_target_headers import ProxyTargetHeaders
 from .proxy_target_secrets import ProxyTargetSecrets
+from .proxy_target_secrets_ttl import ProxyTargetSecretsTtl
 from .public_ip import PublicIp
 from .public_ips import PublicIps
 from .region import Region
@@ -253,6 +299,7 @@ from .sandbox_definition import SandboxDefinition
 from .sandbox_definition_categories_item import SandboxDefinitionCategoriesItem
 from .sandbox_error import SandboxError
 from .sandbox_error_details import SandboxErrorDetails
+from .sandbox_fork_origin import SandboxForkOrigin
 from .sandbox_fork_request import SandboxForkRequest
 from .sandbox_fork_response import SandboxForkResponse
 from .sandbox_fork_response_type import SandboxForkResponseType
@@ -283,6 +330,7 @@ from .sandbox_snapshot_spec_generation import SandboxSnapshotSpecGeneration
 from .sandbox_spec import SandboxSpec
 from .sandbox_state import SandboxState
 from .secret import Secret
+from .secret_encryption_context import SecretEncryptionContext
 from .secret_status import SecretStatus
 from .share_custom_domain_body import ShareCustomDomainBody
 from .share_image_body import ShareImageBody
@@ -304,6 +352,7 @@ from .update_workspace_service_account_body import UpdateWorkspaceServiceAccount
 from .update_workspace_service_account_body_role import UpdateWorkspaceServiceAccountBodyRole
 from .update_workspace_service_account_response_200 import UpdateWorkspaceServiceAccountResponse200
 from .update_workspace_user_role_body import UpdateWorkspaceUserRoleBody
+from .upsert_secret_if_none_match import UpsertSecretIfNoneMatch
 from .volume import Volume
 from .volume_attachment import VolumeAttachment
 from .volume_attachment_type import VolumeAttachmentType
@@ -326,6 +375,7 @@ from .workspace_hipaa_unsafe import WorkspaceHipaaUnsafe
 from .workspace_resource_counts import WorkspaceResourceCounts
 from .workspace_runtime import WorkspaceRuntime
 from .workspace_sandbox_settings import WorkspaceSandboxSettings
+from .workspace_sandbox_settings_proxy_mode import WorkspaceSandboxSettingsProxyMode
 from .workspace_status import WorkspaceStatus
 from .workspace_user import WorkspaceUser
 from .workspace_user_source import WorkspaceUserSource
@@ -349,6 +399,7 @@ __all__ = (
     "ChangelogResponse",
     "CheckWorkspaceAvailabilityBody",
     "CleanupImagesResponse200",
+    "CleanupImagesResponse200ImagesItem",
     "Configuration",
     "Continent",
     "CoreEvent",
@@ -378,6 +429,7 @@ __all__ = (
     "DeleteSandboxPreviewTokenResponse200",
     "DeleteVolumeTemplateVersionResponse200",
     "DeleteWorkspaceServiceAccountResponse200",
+    "DeleteWorkspaceServiceAccountResponse200Revoked",
     "Drive",
     "DriveList",
     "DrivePermission",
@@ -421,7 +473,36 @@ __all__ = (
     "GetWorkspaceFeaturesResponse200",
     "GetWorkspaceFeaturesResponse200Features",
     "GetWorkspaceServiceAccountsResponse200Item",
+    "GithubRunnerAnalytics",
+    "GithubRunnerAnalyticsDay",
+    "GithubRunnerAnalyticsTotals",
+    "GithubRunnerBinding",
     "GithubRunnerConfig",
+    "GithubRunnerCurrentJob",
+    "GithubRunnerDurationBucket",
+    "GithubRunnerDurationBucketLabel",
+    "GithubRunnerFailingJob",
+    "GithubRunnerJob",
+    "GithubRunnerJobList",
+    "GithubRunnerJobLog",
+    "GithubRunnerJobLogState",
+    "GithubRunnerJobStartAttempt",
+    "GithubRunnerJobStatus",
+    "GithubRunnerJobStep",
+    "GithubRunnerLabelSize",
+    "GithubRunnerPhasePercentiles",
+    "GithubRunnerQueuePhases",
+    "GithubRunnerRun",
+    "GithubRunnerRunConclusion",
+    "GithubRunnerRunList",
+    "GithubRunnerRunStatus",
+    "GithubRunnerSandbox",
+    "GithubRunnerSandboxList",
+    "GithubRunnerSetup",
+    "GithubRunnerSetupInstallation",
+    "GithubRunnerSetupInstallationAccountType",
+    "GithubRunnerSetupInstallationRepositorySelection",
+    "GithubRunnerSlowJob",
     "GroupWorkspaceMapping",
     "GroupWorkspaceMappingRole",
     "Image",
@@ -467,6 +548,12 @@ __all__ = (
     "JobSpec",
     "JobVolume",
     "JobVolumeType",
+    "KMS",
+    "KMSAuth",
+    "KMSAuthType",
+    "KMSOIDC",
+    "KMSProvider",
+    "KMSStatus",
     "ListAgentsAnchor",
     "ListAgentsSort",
     "ListApplicationsAnchor",
@@ -555,12 +642,17 @@ __all__ = (
     "PreviewTokenMetadata",
     "PreviewTokenSpec",
     "PrivateLocation",
+    "Proxy",
     "ProxyConfig",
+    "ProxyMetadata",
+    "ProxySecretRef",
+    "ProxySpec",
     "ProxyStandby",
     "ProxyTarget",
     "ProxyTargetBody",
     "ProxyTargetHeaders",
     "ProxyTargetSecrets",
+    "ProxyTargetSecretsTtl",
     "PublicIp",
     "PublicIps",
     "Region",
@@ -578,6 +670,7 @@ __all__ = (
     "SandboxDefinitionCategoriesItem",
     "SandboxError",
     "SandboxErrorDetails",
+    "SandboxForkOrigin",
     "SandboxForkRequest",
     "SandboxForkResponse",
     "SandboxForkResponseType",
@@ -608,6 +701,7 @@ __all__ = (
     "SandboxSpec",
     "SandboxState",
     "Secret",
+    "SecretEncryptionContext",
     "SecretStatus",
     "ShareCustomDomainBody",
     "ShareImageBody",
@@ -629,6 +723,7 @@ __all__ = (
     "UpdateWorkspaceServiceAccountBodyRole",
     "UpdateWorkspaceServiceAccountResponse200",
     "UpdateWorkspaceUserRoleBody",
+    "UpsertSecretIfNoneMatch",
     "Volume",
     "VolumeAttachment",
     "VolumeAttachmentType",
@@ -651,6 +746,7 @@ __all__ = (
     "WorkspaceResourceCounts",
     "WorkspaceRuntime",
     "WorkspaceSandboxSettings",
+    "WorkspaceSandboxSettingsProxyMode",
     "WorkspaceStatus",
     "WorkspaceUser",
     "WorkspaceUserSource",
