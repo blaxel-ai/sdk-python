@@ -17,21 +17,27 @@ class LiteVolumeMetadata:
 
     Attributes:
         created_at (str | Unset):
+        created_by (str | Unset): User or service account that created the volume.
         display_name (str | Unset):
         external_id (str | Unset): Caller-owned identifier for external lookups.
         name (str | Unset):
         updated_at (str | Unset):
+        updated_by (str | Unset): User or service account that last updated the volume.
     """
 
     created_at: str | Unset = UNSET
+    created_by: str | Unset = UNSET
     display_name: str | Unset = UNSET
     external_id: str | Unset = UNSET
     name: str | Unset = UNSET
     updated_at: str | Unset = UNSET
+    updated_by: str | Unset = UNSET
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         created_at = self.created_at
+
+        created_by = self.created_by
 
         display_name = self.display_name
 
@@ -41,11 +47,15 @@ class LiteVolumeMetadata:
 
         updated_at = self.updated_at
 
+        updated_by = self.updated_by
+
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
         field_dict.update({})
         if created_at is not UNSET:
             field_dict["createdAt"] = created_at
+        if created_by is not UNSET:
+            field_dict["createdBy"] = created_by
         if display_name is not UNSET:
             field_dict["displayName"] = display_name
         if external_id is not UNSET:
@@ -54,6 +64,8 @@ class LiteVolumeMetadata:
             field_dict["name"] = name
         if updated_at is not UNSET:
             field_dict["updatedAt"] = updated_at
+        if updated_by is not UNSET:
+            field_dict["updatedBy"] = updated_by
 
         return field_dict
 
@@ -64,6 +76,8 @@ class LiteVolumeMetadata:
         d = dict(src_dict)
         created_at = d.pop("createdAt", d.pop("created_at", UNSET))
 
+        created_by = d.pop("createdBy", d.pop("created_by", UNSET))
+
         display_name = d.pop("displayName", d.pop("display_name", UNSET))
 
         external_id = d.pop("externalId", d.pop("external_id", UNSET))
@@ -72,12 +86,16 @@ class LiteVolumeMetadata:
 
         updated_at = d.pop("updatedAt", d.pop("updated_at", UNSET))
 
+        updated_by = d.pop("updatedBy", d.pop("updated_by", UNSET))
+
         lite_volume_metadata = cls(
             created_at=created_at,
+            created_by=created_by,
             display_name=display_name,
             external_id=external_id,
             name=name,
             updated_at=updated_at,
+            updated_by=updated_by,
         )
 
         lite_volume_metadata.additional_properties = d

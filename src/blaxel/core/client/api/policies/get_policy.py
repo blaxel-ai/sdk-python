@@ -13,6 +13,7 @@ from ...types import Response
 def _get_kwargs(
     policy_name: str,
 ) -> dict[str, Any]:
+
     _kwargs: dict[str, Any] = {
         "method": "get",
         "url": "/policies/{policy_name}".format(

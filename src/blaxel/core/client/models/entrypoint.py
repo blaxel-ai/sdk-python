@@ -35,6 +35,7 @@ class Entrypoint:
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
+
         args: list[dict[str, Any]] | Unset = UNSET
         if not isinstance(self.args, Unset):
             args = []
@@ -81,9 +82,7 @@ class Entrypoint:
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T | None:
         from ..models.entrypoint_args_item import EntrypointArgsItem  # noqa: PLC0415
         from ..models.entrypoint_env import EntrypointEnv  # noqa: PLC0415
-        from ..models.entrypoint_super_gateway_args_item import (
-            EntrypointSuperGatewayArgsItem,  # noqa: PLC0415
-        )
+        from ..models.entrypoint_super_gateway_args_item import EntrypointSuperGatewayArgsItem  # noqa: PLC0415
 
         if not src_dict:
             return None

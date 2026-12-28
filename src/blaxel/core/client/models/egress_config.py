@@ -21,7 +21,8 @@ class EgressConfig:
 
     Attributes:
         gateway (str | Unset): Name of the egress gateway to route traffic through. The gateway must exist in the
-            default VPC. Example: egress-ip-gw-1.
+            default VPC. Refused on a sandbox its workspace forces on the network proxy (spec.network.proxy.forced).
+            Example: egress-ip-gw-1.
         mode (str | Unset): Egress mode. Use 'dedicated' for a dedicated egress IP. Example: dedicated.
         policies (list[EgressPolicy] | Unset): Per-destination egress policies (not yet supported)
     """
@@ -32,6 +33,7 @@ class EgressConfig:
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
+
         gateway = self.gateway
 
         mode = self.mode

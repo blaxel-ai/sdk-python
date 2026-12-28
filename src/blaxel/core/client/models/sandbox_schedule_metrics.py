@@ -40,6 +40,7 @@ class SandboxScheduleMetrics:
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
+
         executions = self.executions
 
         executions_by_status: dict[str, Any] | Unset = UNSET

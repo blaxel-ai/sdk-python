@@ -37,6 +37,7 @@ class IntegrationConnectionSpec:
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
+
         config: dict[str, Any] | Unset = UNSET
         if self.config and not isinstance(self.config, Unset) and not isinstance(self.config, dict):
             config = self.config.to_dict()
@@ -69,12 +70,8 @@ class IntegrationConnectionSpec:
 
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T | None:
-        from ..models.integration_connection_spec_config import (
-            IntegrationConnectionSpecConfig,  # noqa: PLC0415
-        )
-        from ..models.integration_connection_spec_secret import (
-            IntegrationConnectionSpecSecret,  # noqa: PLC0415
-        )
+        from ..models.integration_connection_spec_config import IntegrationConnectionSpecConfig  # noqa: PLC0415
+        from ..models.integration_connection_spec_secret import IntegrationConnectionSpecSecret  # noqa: PLC0415
 
         if not src_dict:
             return None

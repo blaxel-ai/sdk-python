@@ -14,6 +14,7 @@ def _get_kwargs(
     sandbox_name: str,
     schedule_id: str,
 ) -> dict[str, Any]:
+
     _kwargs: dict[str, Any] = {
         "method": "delete",
         "url": "/sandboxes/{sandbox_name}/schedules/{schedule_id}".format(

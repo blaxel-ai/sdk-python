@@ -1,12 +1,18 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any, TypeVar
+from typing import TYPE_CHECKING, Any, TypeVar
 
 from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 
 from ..types import UNSET, Unset
+
+if TYPE_CHECKING:
+    from ..models.delete_workspace_service_account_response_200_revoked import (
+        DeleteWorkspaceServiceAccountResponse200Revoked,
+    )
+
 
 T = TypeVar("T", bound="DeleteWorkspaceServiceAccountResponse200")
 
@@ -19,6 +25,8 @@ class DeleteWorkspaceServiceAccountResponse200:
         created_at (str | Unset): Creation timestamp
         description (str | Unset): Service account description
         name (str | Unset): Service account name
+        revoked (DeleteWorkspaceServiceAccountResponse200Revoked | Unset): Only with cascade. What was revoked along
+            with this service account.
         updated_at (str | Unset): Last update timestamp
     """
 
@@ -26,10 +34,12 @@ class DeleteWorkspaceServiceAccountResponse200:
     created_at: str | Unset = UNSET
     description: str | Unset = UNSET
     name: str | Unset = UNSET
+    revoked: DeleteWorkspaceServiceAccountResponse200Revoked | Unset = UNSET
     updated_at: str | Unset = UNSET
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
+
         client_id = self.client_id
 
         created_at = self.created_at
@@ -37,6 +47,16 @@ class DeleteWorkspaceServiceAccountResponse200:
         description = self.description
 
         name = self.name
+
+        revoked: dict[str, Any] | Unset = UNSET
+        if (
+            self.revoked
+            and not isinstance(self.revoked, Unset)
+            and not isinstance(self.revoked, dict)
+        ):
+            revoked = self.revoked.to_dict()
+        elif self.revoked and isinstance(self.revoked, dict):
+            revoked = self.revoked
 
         updated_at = self.updated_at
 
@@ -51,6 +71,8 @@ class DeleteWorkspaceServiceAccountResponse200:
             field_dict["description"] = description
         if name is not UNSET:
             field_dict["name"] = name
+        if revoked is not UNSET:
+            field_dict["revoked"] = revoked
         if updated_at is not UNSET:
             field_dict["updated_at"] = updated_at
 
@@ -58,6 +80,10 @@ class DeleteWorkspaceServiceAccountResponse200:
 
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T | None:
+        from ..models.delete_workspace_service_account_response_200_revoked import (
+            DeleteWorkspaceServiceAccountResponse200Revoked,
+        )  # noqa: PLC0415
+
         if not src_dict:
             return None
         d = dict(src_dict)
@@ -69,6 +95,13 @@ class DeleteWorkspaceServiceAccountResponse200:
 
         name = d.pop("name", UNSET)
 
+        _revoked = d.pop("revoked", UNSET)
+        revoked: DeleteWorkspaceServiceAccountResponse200Revoked | Unset
+        if isinstance(_revoked, Unset):
+            revoked = UNSET
+        else:
+            revoked = DeleteWorkspaceServiceAccountResponse200Revoked.from_dict(_revoked)
+
         updated_at = d.pop("updated_at", UNSET)
 
         delete_workspace_service_account_response_200 = cls(
@@ -76,6 +109,7 @@ class DeleteWorkspaceServiceAccountResponse200:
             created_at=created_at,
             description=description,
             name=name,
+            revoked=revoked,
             updated_at=updated_at,
         )
 

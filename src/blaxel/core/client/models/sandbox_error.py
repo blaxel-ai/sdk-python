@@ -18,8 +18,7 @@ T = TypeVar("T", bound="SandboxError")
 
 @_attrs_define
 class SandboxError:
-    """Error response returned by the CreateSandbox and ForkSandbox endpoints with extended details about the
-    failure
+    """Error response returned by the CreateSandbox and ForkSandbox endpoints with extended details about the failure
 
     Attributes:
         code (str): Error code identifying the kind of error (e.g., INVALID_IMAGE, QUOTA_EXCEEDED) Example:
@@ -48,6 +47,7 @@ class SandboxError:
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
+
         code = self.code
 
         message = self.message

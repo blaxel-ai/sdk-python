@@ -92,7 +92,10 @@ def test_proxy_route_standby_round_trip():
     assert isinstance(route.standby, ProxyStandby)
     assert route.standby.enabled is True
     assert route.standby.after_seconds == 1
-    assert proxy.to_dict() == payload
+    # A missing optional list (here the rule's workspaceSecrets) reads back as [].
+    assert proxy.to_dict() == {
+        "routing": [{**payload["routing"][0], "workspaceSecrets": []}],
+    }
 
     typed = ProxyTarget(
         destinations=["api.anthropic.com"],

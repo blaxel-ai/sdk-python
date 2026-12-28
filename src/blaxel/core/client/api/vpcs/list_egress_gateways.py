@@ -13,6 +13,7 @@ from ...types import Response
 def _get_kwargs(
     vpc_name: str,
 ) -> dict[str, Any]:
+
     _kwargs: dict[str, Any] = {
         "method": "get",
         "url": "/vpcs/{vpc_name}/egressgateways".format(

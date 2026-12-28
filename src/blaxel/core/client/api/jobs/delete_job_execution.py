@@ -14,6 +14,7 @@ def _get_kwargs(
     job_id: str,
     execution_id: str,
 ) -> dict[str, Any]:
+
     _kwargs: dict[str, Any] = {
         "method": "delete",
         "url": "/jobs/{job_id}/executions/{execution_id}".format(

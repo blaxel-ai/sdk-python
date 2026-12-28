@@ -13,6 +13,7 @@ def _get_kwargs(
     client_id: str,
     api_key_id: str,
 ) -> dict[str, Any]:
+
     _kwargs: dict[str, Any] = {
         "method": "delete",
         "url": "/service_accounts/{client_id}/api_keys/{api_key_id}".format(

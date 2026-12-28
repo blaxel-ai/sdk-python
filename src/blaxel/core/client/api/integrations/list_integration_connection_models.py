@@ -12,6 +12,7 @@ from ...types import Response
 def _get_kwargs(
     connection_name: str,
 ) -> dict[str, Any]:
+
     _kwargs: dict[str, Any] = {
         "method": "get",
         "url": "/integrations/connections/{connection_name}/models".format(

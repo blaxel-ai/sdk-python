@@ -85,13 +85,22 @@ class TestSecrets:
         with pytest.raises(BlaxelError):
             await SecretInstance.set("not a valid name!", "value", ["api.stripe.com"])
 
-    async def test_empty_destinations_rejected(self):
-        with pytest.raises(BlaxelError):
-            await SecretInstance.set(_secret_name("sdk-secret-nodest"), "value", [])
+    async def test_empty_destinations_default_to_every_host(self):
+        # A new secret without destinations may be used toward any destination.
+        name = _secret_name("sdk-secret-nodest")
+        try:
+            created = await SecretInstance.set(name, "value", [])
+            assert created.destinations == ["*"]
+        finally:
+            await SecretInstance.delete(name)
 
-    async def test_wildcard_destination_rejected(self):
-        with pytest.raises(BlaxelError):
-            await SecretInstance.set(_secret_name("sdk-secret-wild"), "value", ["*"])
+    async def test_wildcard_destination_accepted(self):
+        name = _secret_name("sdk-secret-wild")
+        try:
+            created = await SecretInstance.set(name, "value", ["*"])
+            assert created.destinations == ["*"]
+        finally:
+            await SecretInstance.delete(name)
 
 
 class TestSyncSecrets:

@@ -14,6 +14,7 @@ if TYPE_CHECKING:
     from ..models.core_event import CoreEvent
     from ..models.metadata import Metadata
     from ..models.sandbox_archive import SandboxArchive
+    from ..models.sandbox_fork_origin import SandboxForkOrigin
     from ..models.sandbox_infrastructure_error import SandboxInfrastructureError
     from ..models.sandbox_spec import SandboxSpec
 
@@ -39,6 +40,9 @@ class Sandbox:
             events (list[CoreEvent] | Unset): Events happening on a resource deployed on Blaxel
             expires_in (int | Unset): Time in seconds until the sandbox is automatically deleted based on TTL and lifecycle
                 policies. Only present for sandboxes with lifecycle configured.
+            forked_from (SandboxForkOrigin | Unset): The sandbox (and snapshot, when there was one) a forked sandbox was
+                created from. It is a link kept for context: the fork does not depend on either, and both may have been deleted
+                since.
             last_used_at (str | Unset): Last time the sandbox was used (read-only, managed by the system)
             node_generation (str | Unset): Infrastructure generation this sandbox is deployed on (mk3.0 or mk3.1).
             state (SandboxState | Unset): Current state of the sandbox (read-only, managed by the system)
@@ -51,6 +55,7 @@ class Sandbox:
     errors: list[SandboxInfrastructureError] | Unset = UNSET
     events: list[CoreEvent] | Unset = UNSET
     expires_in: int | Unset = UNSET
+    forked_from: SandboxForkOrigin | Unset = UNSET
     last_used_at: str | Unset = UNSET
     node_generation: str | Unset = UNSET
     state: SandboxState | Unset = UNSET
@@ -58,6 +63,7 @@ class Sandbox:
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
+
         if type(self.metadata) is dict:
             metadata = self.metadata
         else:
@@ -102,6 +108,16 @@ class Sandbox:
 
         expires_in = self.expires_in
 
+        forked_from: dict[str, Any] | Unset = UNSET
+        if (
+            self.forked_from
+            and not isinstance(self.forked_from, Unset)
+            and not isinstance(self.forked_from, dict)
+        ):
+            forked_from = self.forked_from.to_dict()
+        elif self.forked_from and isinstance(self.forked_from, dict):
+            forked_from = self.forked_from
+
         last_used_at = self.last_used_at
 
         node_generation = self.node_generation
@@ -130,6 +146,8 @@ class Sandbox:
             field_dict["events"] = events
         if expires_in is not UNSET:
             field_dict["expiresIn"] = expires_in
+        if forked_from is not UNSET:
+            field_dict["forkedFrom"] = forked_from
         if last_used_at is not UNSET:
             field_dict["lastUsedAt"] = last_used_at
         if node_generation is not UNSET:
@@ -146,9 +164,8 @@ class Sandbox:
         from ..models.core_event import CoreEvent  # noqa: PLC0415
         from ..models.metadata import Metadata  # noqa: PLC0415
         from ..models.sandbox_archive import SandboxArchive  # noqa: PLC0415
-        from ..models.sandbox_infrastructure_error import (
-            SandboxInfrastructureError,  # noqa: PLC0415
-        )
+        from ..models.sandbox_fork_origin import SandboxForkOrigin  # noqa: PLC0415
+        from ..models.sandbox_infrastructure_error import SandboxInfrastructureError  # noqa: PLC0415
         from ..models.sandbox_spec import SandboxSpec  # noqa: PLC0415
 
         if not src_dict:
@@ -183,6 +200,13 @@ class Sandbox:
 
         expires_in = d.pop("expiresIn", d.pop("expires_in", UNSET))
 
+        _forked_from = d.pop("forkedFrom", d.pop("forked_from", UNSET))
+        forked_from: SandboxForkOrigin | Unset
+        if isinstance(_forked_from, Unset):
+            forked_from = UNSET
+        else:
+            forked_from = SandboxForkOrigin.from_dict(_forked_from)
+
         last_used_at = d.pop("lastUsedAt", d.pop("last_used_at", UNSET))
 
         node_generation = d.pop("nodeGeneration", d.pop("node_generation", UNSET))
@@ -208,6 +232,7 @@ class Sandbox:
             errors=errors,
             events=events,
             expires_in=expires_in,
+            forked_from=forked_from,
             last_used_at=last_used_at,
             node_generation=node_generation,
             state=state,

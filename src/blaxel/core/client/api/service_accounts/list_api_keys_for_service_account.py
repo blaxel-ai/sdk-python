@@ -13,6 +13,7 @@ from ...types import Response
 def _get_kwargs(
     client_id: str,
 ) -> dict[str, Any]:
+
     _kwargs: dict[str, Any] = {
         "method": "get",
         "url": "/service_accounts/{client_id}/api_keys".format(

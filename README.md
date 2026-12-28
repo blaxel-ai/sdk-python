@@ -449,7 +449,7 @@ if __name__ == "__main__":
 
 #### Proxy secrets
 
-Workspace secrets are write-only values the egress proxy substitutes for `{{SECRET:name}}` references in a sandbox's routing. Each secret only resolves toward its `destinations` (at least one host, optionally followed by a path glob); the value is never returned by the API:
+Workspace secrets are write-only values the egress proxy substitutes for `{{SECRET:name}}` references in a sandbox's routing. Each secret only resolves toward its `destinations` (a host, optionally followed by a path glob). A new secret with an empty list may be used toward every host (it is stored as `["*"]`), so list the hosts to restrict it. The value is never returned by the API:
 
 ```python
 import asyncio
@@ -472,6 +472,58 @@ async def main():
 if __name__ == "__main__":
     asyncio.run(main())
 ```
+
+#### Dedicated proxies
+
+A dedicated proxy injects workspace secrets into the outbound requests of the sandboxes that use it, in one region of a VPC (the `"default"` VPC unless you pass `vpc_name`). Dedicated proxies are a preview feature: contact Blaxel to enable it for your workspace.
+
+```python
+import asyncio
+from blaxel.core import ProxyAPIError, ProxyInstance, SandboxInstance
+
+async def main():
+    try:
+        proxy = await ProxyInstance.create_if_not_exists({
+            "name": "payments",
+            "region": "us-pdx-1",
+            # Not supported yet (the API refuses it): leave through an egress
+            # gateway of the VPC, for dedicated IPs
+            # "egress_gateway": "my-egress-gateway",
+        })
+    except ProxyAPIError as e:
+        print(f"Could not create the proxy: {e.status_code} {e}")
+        return
+
+    # Deploy it ahead of its first use (otherwise the first sandbox using it does)
+    proxy = await (await proxy.deploy()).wait()
+    print(proxy.name, proxy.status)  # DEPLOYED, or FAILED
+
+    # Sandboxes pick the proxy by name
+    sandbox = await SandboxInstance.create_if_not_exists({
+        "name": "my-sandbox",
+        "region": "us-pdx-1",
+        "network": {"proxy": {"name": "payments"}},
+    })
+
+    # List the proxies of the default VPC (one default-<region> proxy per region included)
+    for listed in await ProxyInstance.list():
+        print(listed.name, listed.region, listed.status)
+
+    # Stop it: it drops what it holds in memory and stays DEACTIVATED until deployed again
+    await proxy.reset()
+
+    # Delete it once no sandbox uses it (the API answers 409 while one does)
+    await sandbox.delete()
+    try:
+        await ProxyInstance.delete("payments")
+    except ProxyAPIError as e:
+        print(f"Could not delete the proxy yet: {e.status_code} {e}")
+
+if __name__ == "__main__":
+    asyncio.run(main())
+```
+
+`SyncProxyInstance` offers the same methods without `await`.
 
 ### Error handling
 

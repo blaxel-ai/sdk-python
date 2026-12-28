@@ -32,6 +32,7 @@ class SandboxCreationOptions:
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
+
         extra_args: dict[str, Any] | Unset = UNSET
         if (
             self.extra_args
@@ -64,9 +65,7 @@ class SandboxCreationOptions:
 
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T | None:
-        from ..models.sandbox_creation_options_extra_args import (
-            SandboxCreationOptionsExtraArgs,  # noqa: PLC0415
-        )
+        from ..models.sandbox_creation_options_extra_args import SandboxCreationOptionsExtraArgs  # noqa: PLC0415
         from ..models.volume_attachment import VolumeAttachment  # noqa: PLC0415
 
         if not src_dict:

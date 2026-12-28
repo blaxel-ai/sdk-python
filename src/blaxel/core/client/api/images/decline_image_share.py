@@ -12,6 +12,7 @@ from ...types import Response
 def _get_kwargs(
     pending_share_id: str,
 ) -> dict[str, Any]:
+
     _kwargs: dict[str, Any] = {
         "method": "post",
         "url": "/pending-image-shares/{pending_share_id}/decline".format(

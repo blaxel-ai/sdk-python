@@ -41,6 +41,7 @@ class IntegrationEndpoint:
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
+
         body = self.body
 
         ignore_models: list[dict[str, Any]] | Unset = UNSET
@@ -108,9 +109,7 @@ class IntegrationEndpoint:
         from ..models.integration_endpoint_ignore_models_item import (
             IntegrationEndpointIgnoreModelsItem,
         )  # noqa: PLC0415
-        from ..models.integration_endpoint_models_item import (
-            IntegrationEndpointModelsItem,  # noqa: PLC0415
-        )
+        from ..models.integration_endpoint_models_item import IntegrationEndpointModelsItem  # noqa: PLC0415
         from ..models.integration_endpoint_token import IntegrationEndpointToken  # noqa: PLC0415
 
         if not src_dict:

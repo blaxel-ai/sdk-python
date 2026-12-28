@@ -16,14 +16,19 @@ class SandboxRuntimeExtraArgs:
     the Landlock LSM, includes tun and iptables, and cannot be combined with android or nfs. Android and landlock
     requests are rejected if routing selects mk3.0. 'kernelExtensions' (mk3.1, android only for now) switches on the
     selected kernel's loadable modules and kernel tracing (eBPF, kprobes, perf); without it they are disabled, even for
-    root. Values: 'enabled' or 'disabled'. Determines which kernel variant the workload runs on. Immutable after
-    creation.
+    root. 'kernelPreview' (mk3.1) selects the preview kernel, the next kernel version offered before it becomes the
+    default; it has the default kernel's features (iptables included), cannot be combined with landlock or nfs, and is
+    rejected if routing selects mk3.0. Together with android it selects the android variant on the preview kernel (tun,
+    iptables and a dedicated egress gateway included); without android it cannot be combined with tun or a dedicated
+    egress gateway. Values: 'enabled' or 'disabled'. Determines which kernel variant the workload runs on. Immutable
+    after creation.
 
     """
 
     additional_properties: dict[str, str] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
+
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
 

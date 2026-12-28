@@ -22,6 +22,9 @@ class SandboxRuntime:
     """Runtime configuration defining how the sandbox VM is provisioned and its resource limits
 
     Attributes:
+        disk_percent (int | Unset): Maximum share of the sandbox memory its filesystem can use, in percent (10-95). The
+            filesystem is held in memory, so files written count against the sandbox memory. Defaults to 80. mk3.1 only.
+            Immutable after creation. Example: 80.
         envs (list[Env] | Unset): Environment variables injected into the sandbox. Supports Kubernetes EnvVar format
             with valueFrom references.
         expires (str | Unset): Absolute expiration timestamp in ISO 8601 format when the sandbox will be deleted
@@ -31,16 +34,24 @@ class SandboxRuntime:
             be combined with nfs. The landlock variant enables the Landlock LSM, includes tun and iptables, and cannot be
             combined with android or nfs. Android and landlock requests are rejected if routing selects mk3.0.
             'kernelExtensions' (mk3.1, android only for now) switches on the selected kernel's loadable modules and kernel
-            tracing (eBPF, kprobes, perf); without it they are disabled, even for root. Values: 'enabled' or 'disabled'.
-            Determines which kernel variant the workload runs on. Immutable after creation.
+            tracing (eBPF, kprobes, perf); without it they are disabled, even for root. 'kernelPreview' (mk3.1) selects the
+            preview kernel, the next kernel version offered before it becomes the default; it has the default kernel's
+            features (iptables included), cannot be combined with landlock or nfs, and is rejected if routing selects mk3.0.
+            Together with android it selects the android variant on the preview kernel (tun, iptables and a dedicated egress
+            gateway included); without android it cannot be combined with tun or a dedicated egress gateway. Values:
+            'enabled' or 'disabled'. Determines which kernel variant the workload runs on. Immutable after creation.
         image (str | Unset): Sandbox image to use. Can be a public Blaxel image (e.g., blaxel/base-image:latest) or a
             custom template image built with 'bl deploy'. Example: blaxel/base-image:latest.
         memory (int | Unset): Memory allocation in megabytes. Also determines CPU allocation (CPU cores = memory in MB /
             2048, e.g., 4096MB = 2 CPUs). Example: 4096.
         ports (list[Port] | Unset): Set of ports for a resource
+        resolved_image (str | Unset): Build the image resolved to when the sandbox was created, as the image with its
+            tag replaced by the build tag, followed by the build digest when one is recorded. Set by the platform at
+            creation and kept while the instance runs; a value sent by a client is ignored. Example: blaxel/base-
+            image:2026-11-10-4f2c1a.
         standby_grace_period_seconds (int | Unset): Seconds the sandbox gets after a SIGUSR2 to prepare before it goes
-            to standby (scale to zero). The workload can say it is ready earlier by writing +1 to $BLAXEL_SCALE_FILE when it
-            starts preparing and -1 when it is done. Defaults to 0: no signal, immediate standby. Example: 10.
+            to standby (scale to zero). The workload can say it is done earlier by writing to $BLAXEL_STANDBY_READY_FILE.
+            Defaults to 0: no signal, immediate standby. Example: 10.
         termination_grace_period_seconds (int | Unset): Duration in seconds the pod needs to terminate gracefully.
             Defaults to 0 for immediate termination. Example: 30.
         ttl (str | Unset): Max-age from creation: the sandbox is deleted this long after it is created, regardless of
@@ -48,18 +59,23 @@ class SandboxRuntime:
             based cleanup, use a lifecycle expiration policy of type ttl-idle. Example: 24h.
     """
 
+    disk_percent: int | Unset = UNSET
     envs: list[Env] | Unset = UNSET
     expires: str | Unset = UNSET
     extra_args: SandboxRuntimeExtraArgs | Unset = UNSET
     image: str | Unset = UNSET
     memory: int | Unset = UNSET
     ports: list[Port] | Unset = UNSET
+    resolved_image: str | Unset = UNSET
     standby_grace_period_seconds: int | Unset = UNSET
     termination_grace_period_seconds: int | Unset = UNSET
     ttl: str | Unset = UNSET
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
+
+        disk_percent = self.disk_percent
+
         envs: list[dict[str, Any]] | Unset = UNSET
         if not isinstance(self.envs, Unset):
             envs = []
@@ -96,6 +112,8 @@ class SandboxRuntime:
                     componentsschemas_ports_item = componentsschemas_ports_item_data.to_dict()
                 ports.append(componentsschemas_ports_item)
 
+        resolved_image = self.resolved_image
+
         standby_grace_period_seconds = self.standby_grace_period_seconds
 
         termination_grace_period_seconds = self.termination_grace_period_seconds
@@ -105,6 +123,8 @@ class SandboxRuntime:
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
         field_dict.update({})
+        if disk_percent is not UNSET:
+            field_dict["diskPercent"] = disk_percent
         if envs is not UNSET:
             field_dict["envs"] = envs
         if expires is not UNSET:
@@ -117,6 +137,8 @@ class SandboxRuntime:
             field_dict["memory"] = memory
         if ports is not UNSET:
             field_dict["ports"] = ports
+        if resolved_image is not UNSET:
+            field_dict["resolvedImage"] = resolved_image
         if standby_grace_period_seconds is not UNSET:
             field_dict["standbyGracePeriodSeconds"] = standby_grace_period_seconds
         if termination_grace_period_seconds is not UNSET:
@@ -135,6 +157,8 @@ class SandboxRuntime:
         if not src_dict:
             return None
         d = dict(src_dict)
+        disk_percent = d.pop("diskPercent", d.pop("disk_percent", UNSET))
+
         envs = []
         _envs = d.pop("envs", UNSET)
         for envs_item_data in _envs or []:
@@ -162,6 +186,8 @@ class SandboxRuntime:
 
             ports.append(componentsschemas_ports_item)
 
+        resolved_image = d.pop("resolvedImage", d.pop("resolved_image", UNSET))
+
         standby_grace_period_seconds = d.pop(
             "standbyGracePeriodSeconds", d.pop("standby_grace_period_seconds", UNSET)
         )
@@ -173,12 +199,14 @@ class SandboxRuntime:
         ttl = d.pop("ttl", UNSET)
 
         sandbox_runtime = cls(
+            disk_percent=disk_percent,
             envs=envs,
             expires=expires,
             extra_args=extra_args,
             image=image,
             memory=memory,
             ports=ports,
+            resolved_image=resolved_image,
             standby_grace_period_seconds=standby_grace_period_seconds,
             termination_grace_period_seconds=termination_grace_period_seconds,
             ttl=ttl,

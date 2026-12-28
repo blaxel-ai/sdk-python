@@ -14,6 +14,7 @@ from ...types import Response
 def _get_kwargs(
     drive_name: str,
 ) -> dict[str, Any]:
+
     _kwargs: dict[str, Any] = {
         "method": "delete",
         "url": "/drives/{drive_name}".format(

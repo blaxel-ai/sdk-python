@@ -13,6 +13,7 @@ from ...types import Response
 def _get_kwargs(
     workspace_name: str,
 ) -> dict[str, Any]:
+
     _kwargs: dict[str, Any] = {
         "method": "delete",
         "url": "/workspaces/{workspace_name}/leave".format(

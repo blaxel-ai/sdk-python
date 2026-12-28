@@ -14,6 +14,7 @@ def _get_kwargs(
     resource_type: str,
     image_name: str,
 ) -> dict[str, Any]:
+
     _kwargs: dict[str, Any] = {
         "method": "delete",
         "url": "/images/{resource_type}/{image_name}".format(
