@@ -4,8 +4,10 @@ Tests:
 - Creating a sandbox with an externalId in metadata
 - Retrieving a sandbox by externalId via the dedicated endpoint
 - Filtering sandboxes by externalId via the list endpoint
+- create_if_not_exists without a name, deduplicated by externalId
 """
 
+import asyncio
 import json
 import uuid
 
@@ -145,3 +147,61 @@ class TestSandboxExternalId:
             external_id="nonexistent-ext-id-xyz", client=client
         )
         assert isinstance(result, Error), "Expected an error for non-existent externalId"
+
+
+# =============================================================================
+# create_if_not_exists by External ID
+# =============================================================================
+
+
+def _by_external_id(external_id: str) -> dict:
+    return {
+        "external_id": external_id,
+        "image": default_image,
+        "region": default_region,
+        "labels": default_labels,
+    }
+
+
+@pytest.mark.asyncio(loop_scope="class")
+def _skip_unless_server_dedupes(names) -> None:
+    """Skip when no sandbox was named from the external ID.
+
+    A control plane that dedupes by external ID names the sandbox from it
+    (ext-...); an older one gives a random name. Remove this check once every
+    environment runs the server change.
+    """
+    if not any(name.startswith("ext-") for name in names):
+        pytest.skip("control plane does not create by external ID yet")
+
+
+class TestCreateIfNotExistsByExternalId:
+    """Without a name, create_if_not_exists reuses the sandbox of the externalId."""
+
+    async def test_returns_the_sandbox_of_the_external_id(self):
+        external_id = _make_external_id()
+        first = await SandboxInstance.create_if_not_exists(_by_external_id(external_id))
+        try:
+            _skip_unless_server_dedupes([first.metadata.name])
+            assert first.metadata.external_id == external_id
+            second = await SandboxInstance.create_if_not_exists(_by_external_id(external_id))
+            assert second.metadata.name == first.metadata.name
+            found = await SandboxInstance.get_by_external_id(external_id)
+            assert found.metadata.name == first.metadata.name
+            page = await SandboxInstance.list(external_id=external_id)
+            assert [sandbox.metadata.name for sandbox in page.data] == [first.metadata.name]
+        finally:
+            await SandboxInstance.delete(first.metadata.name)
+
+    async def test_creates_a_single_sandbox_when_calls_race(self):
+        external_id = _make_external_id()
+        sandboxes = await asyncio.gather(
+            *(SandboxInstance.create_if_not_exists(_by_external_id(external_id)) for _ in range(5))
+        )
+        names = {sandbox.metadata.name for sandbox in sandboxes}
+        try:
+            _skip_unless_server_dedupes(names)
+            assert len(names) == 1
+        finally:
+            for name in names:
+                await SandboxInstance.delete(name)
