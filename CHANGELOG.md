@@ -7,6 +7,13 @@
 
 * **proxy:** manage dedicated agent proxies ([#378](https://github.com/blaxel-ai/sdk-python/issues/378)) ([e47f958](https://github.com/blaxel-ai/sdk-python/commit/e47f9580c01eaa515aee62b096cc3edb56571b81))
 
+
+### Upgrade notes
+
+* The generated `get_sandbox`, `get_agent`, `get_function` and `get_job` no longer take a `show_secrets` keyword: the API no longer has that parameter. A caller that passes it now gets a `TypeError`.
+* `egress_gateway` on a proxy is not supported yet: the API refuses a create that sets it.
+* A new secret with an empty destination list may be used toward every host (it is stored as `["*"]`).
+
 ## [0.4.35](https://github.com/blaxel-ai/sdk-python/compare/v0.4.34...v0.4.35) (2026-12-18)
 
 
