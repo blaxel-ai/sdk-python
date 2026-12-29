@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.36](https://github.com/blaxel-ai/sdk-python/compare/v0.4.35...v0.4.36) (2026-12-29)
+
+
+### Features
+
+* **proxy:** manage dedicated agent proxies ([#378](https://github.com/blaxel-ai/sdk-python/issues/378)) ([e47f958](https://github.com/blaxel-ai/sdk-python/commit/e47f9580c01eaa515aee62b096cc3edb56571b81))
+
 ## [0.4.35](https://github.com/blaxel-ai/sdk-python/compare/v0.4.34...v0.4.35) (2026-12-18)
 
 
