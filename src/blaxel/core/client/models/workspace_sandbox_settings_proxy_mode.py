@@ -4,6 +4,7 @@ from enum import Enum
 class WorkspaceSandboxSettingsProxyMode(str, Enum):
     DEFAULT = "default"
     FORCED = "forced"
+    LOCKDOWN = "lockdown"
     OFF = "off"
 
     def __str__(self) -> str:
