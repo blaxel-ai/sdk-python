@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.37](https://github.com/blaxel-ai/sdk-python/compare/v0.4.36...v0.4.37) (2026-12-31)
+
+
+### Features
+
+* **workspace:** read the lockdown proxy mode ([#380](https://github.com/blaxel-ai/sdk-python/issues/380)) ([b022cef](https://github.com/blaxel-ai/sdk-python/commit/b022cef1cc038f04d53b34415a09bbae70c34801))
+
 ## [0.4.36](https://github.com/blaxel-ai/sdk-python/compare/v0.4.35...v0.4.36) (2026-12-29)
 
 
