@@ -7,6 +7,11 @@
 
 * **workspace:** read the lockdown proxy mode ([#380](https://github.com/blaxel-ai/sdk-python/issues/380)) ([b022cef](https://github.com/blaxel-ai/sdk-python/commit/b022cef1cc038f04d53b34415a09bbae70c34801))
 
+
+### Upgrade notes
+
+* `lockdown` is the new name of the `off` workspace proxy mode. SDK versions before 0.4.37 raise `ValueError` when they read a workspace whose proxy mode is `lockdown`: upgrade before setting that mode.
+
 ## [0.4.36](https://github.com/blaxel-ai/sdk-python/compare/v0.4.35...v0.4.36) (2026-12-29)
 
 
