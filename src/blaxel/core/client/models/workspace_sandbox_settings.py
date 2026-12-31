@@ -34,12 +34,13 @@ class WorkspaceSandboxSettings:
             (spec.network.egress.gateway), whose traffic would not go through the proxy: the creation is refused. Sandboxes
             that already exist when the mode changes are left as they are. A change of mode can take a few minutes to reach
             sandbox creation: a sandbox created in that time may still follow the previous mode, and it keeps what it was
-            created with, so read its spec.network.proxy.forced to check. "off": the workspace's dedicated proxies are
-            stopped (their workloads are removed, the proxies and their settings are kept) and nothing deploys one; a
-            sandbox with network proxy settings (spec.network.proxy) is refused when it is created or updated, never run
-            without its proxy, and going back to another mode deploys the stopped proxies again. Preview: "off" requires
-            dedicated proxies to be enabled for the workspace. Left out of an update, the stored mode is kept: send
-            "default" to go back. Example: forced.
+            created with, so read its spec.network.proxy.forced to check. "lockdown": an emergency stop. The workspace's
+            dedicated proxies are stopped (their workloads are removed, the proxies and their settings are kept) and nothing
+            deploys one; a sandbox with network proxy settings (spec.network.proxy) is refused when it is created or
+            updated, never run without its proxy, and going back to another mode deploys the stopped proxies again. "off" is
+            the former name of "lockdown": it is still accepted, and a workspace saved with it returns it until its next
+            update. Preview: "lockdown" requires dedicated proxies to be enabled for the workspace. Left out of an update,
+            the stored mode is kept: send "default" to go back. Example: forced.
     """
 
     disable_process_logging: bool | Unset = UNSET
