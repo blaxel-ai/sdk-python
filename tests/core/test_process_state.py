@@ -184,6 +184,44 @@ async def test_stream_errors_are_visible_and_explicit_close_is_clean(monkeypatch
 
 
 @pytest.mark.asyncio
+async def test_stream_logs_non_200_raises_typed_response_error(monkeypatch):
+    """A non-200 from logs/stream raises a typed ``ResponseError``, not a bare ``Exception``.
+
+    The log stream used to ``raise Exception(f"Failed to stream logs: {body}")`` for
+    any non-200, which callers cannot catch by type and which dumps the raw response
+    body into the message. It now raises the SDK's standard ``ResponseError`` (the
+    contract the class docstring already promises), matching the sdk-typescript fix.
+    """
+    config = SandboxConfiguration(
+        Sandbox(metadata=Metadata(name="test"), spec=SandboxSpec()), force_url="http://localhost"
+    )
+
+    def not_found(request):
+        return httpx.Response(404, json={"error": "process not found"})
+
+    real_client, real_async_client = httpx.Client, httpx.AsyncClient
+    monkeypatch.setattr(
+        httpx, "Client", lambda **kwargs: real_client(transport=httpx.MockTransport(not_found))
+    )
+    monkeypatch.setattr(
+        httpx,
+        "AsyncClient",
+        lambda **kwargs: real_async_client(transport=httpx.MockTransport(not_found)),
+    )
+    for cls in (SandboxProcess, SyncSandboxProcess):
+        handle = cls(config)._stream_logs("original")
+        try:
+            with pytest.raises(ResponseError) as caught:
+                if cls is SandboxProcess:
+                    await handle.wait()
+                else:
+                    handle.wait(timeout=1)
+            assert caught.value.status == 404
+        finally:
+            handle.close()
+
+
+@pytest.mark.asyncio
 async def test_late_terminal_result_is_rejected():
     import time
 
