@@ -26,12 +26,20 @@ if MCP_V2:
 else:
     from mcp.client.streamable_http import streamablehttp_client  # type: ignore[attr-defined]
 
+# mcp 2.0 renamed McpError to MCPError and changed its constructor.
+try:
+    from mcp.shared.exceptions import MCPError as McpError
+except ImportError:
+    from mcp.shared.exceptions import McpError  # type: ignore[attr-defined,no-redef]
+
 __all__ = [
     "MCP_V2",
     "FastMCPBase",
+    "McpError",
     "call_tool_request",
     "jsonrpc_inner",
     "lowlevel_server",
+    "mcp_error",
     "open_streamable_http",
     "parse_jsonrpc_message",
     "tool_input_schema",
@@ -64,6 +72,13 @@ def call_tool_request(params: types.CallToolRequestParams) -> Any:
     """Build a tools/call request for ClientSession.send_request."""
     request = types.CallToolRequest(method="tools/call", params=params)
     return request if MCP_V2 else types.ClientRequest(request)
+
+
+def mcp_error(code: int, message: str) -> Exception:
+    """Build an McpError the way the installed mcp version expects."""
+    if MCP_V2:
+        return McpError(code, message)
+    return McpError(types.ErrorData(code=code, message=message))
 
 
 def tool_input_schema(tool: types.Tool) -> dict[str, Any]:
